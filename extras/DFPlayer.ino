@@ -1,7 +1,7 @@
 /**
- * DFPlayer Mini on ESP32 AI Thinker CAM
+ * Mini DFPlayer pada ESP32 Al Thinker CAM
  *
- * Wiring (Serial2): (actual pins depend on cam board used)
+ * Wiring (Serial2): (pin sebenarnya tergantung pada papan cam digunakan)
  *   DFPlayer TX  -> GPIO 15
  *   DFPlayer RX  -> GPIO 14  [via 1kΩ resistor]
  *   DFPlayer GND -> GND (need common ground)
@@ -19,7 +19,7 @@
 #define DFPLAYER_RX_PIN  15
 #define DFPLAYER_TX_PIN  14
 
-// ---- Command types ----
+// ---- Jenis perintah ----
 typedef enum : uint8_t {
   CMD_NONE        = 0,
   CMD_PLAY        = 1,   // param = track number
@@ -33,44 +33,44 @@ typedef enum : uint8_t {
   CMD_RANDOM      = 9,
 } DFPlayerCmdType;
 
-// ---- Shared command struct — passed as pvParameters ----
+// ---- Perintah berbagi struktur ı dilewatkan sebagai pvParameters ----
 typedef struct {
   DFPlayerCmdType type;
   int             param;
-  SemaphoreHandle_t mutex;  // guards type & param
+  SemaphoreHandle_t mutex;  // penjaga tipe & param
 } DFPlayerSharedCmd;
 
-// ---- Task handle for xTaskNotifyGive() ----
-static TaskHandle_t       dfTaskHandle = nullptr;
-static DFPlayerSharedCmd  sharedCmd;
+// Pegangan tugas untuk xTaskNotifyGive()
+static TaskHandle_t       dfTugasPegangan = nullptr;
+static DFPlayerSharedCmd  bersamaPerintah;
 
 bool sendCommand(DFPlayerCmdType type, int param = 0) {
-  if (!dfTaskHandle) return false;
+  if (!dfTugasPegangan) return false;
 
-  if (xSemaphoreTake(sharedCmd.mutex, pdMS_TO_TICKS(100)) != pdTRUE) {
+  if (xSemaphoreTake(bersamaPerintah.mutex, pdMS_TO_TICKS(100)) != pdTRUE) {
     Serial.println(F("[CMD] Mutex timeout — command dropped"));
     return false;
   }
 
-  sharedCmd.type  = type;
-  sharedCmd.param = param;
+  bersamaPerintah.type  = type;
+  bersamaPerintah.param = param;
 
-  xSemaphoreGive(sharedCmd.mutex);
+  xSemaphoreGive(bersamaPerintah.mutex);
 
-  // Wake the DFPlayer task — increments its notification counter
-  xTaskNotifyGive(dfTaskHandle);
+  // Bangunkan tugas DFPlayer å increments counter pemberitahuan
+  xTaskNotifyGive(dfTugasPegangan);
   return true;
 }
 
-// Public helpers - would be called from the ESP32-CAM_MJPEG2SD app as required
-bool playTrack(int trackNum) { return sendCommand(CMD_PLAY, trackNum);       }
+// Bantuan publik - akan dipanggil dari aplikasi ESP32-CAM_MJPEG2SD sesuai dengan yang diperlukan
+bool playTrack(int lintasanJumlah) { return sendCommand(CMD_PLAY, lintasanJumlah);       }
 bool setVolume(int vol)      { return sendCommand(CMD_SET_VOLUME, vol);      }
 bool stopPlayback()          { return sendCommand(CMD_STOP);                 }
 
 
 void dfPlayerTask(void *pvParameters) {
-  // Cast pvParameters back to our shared command struct
-  DFPlayerSharedCmd *cmd = static_cast<DFPlayerSharedCmd *>(pvParameters);
+  // Cast pvParameters kembali ke perintah bersama kami struct
+  DFPlayerSharedCmd *perintah = static_cast<DFPlayerSharedCmd *>(pvParameters);
 
   HardwareSerial dfSerial(2);
   DFRobotDFPlayerMini dfPlayer;
@@ -93,20 +93,20 @@ void dfPlayerTask(void *pvParameters) {
   Serial.println(dfPlayer.readFileCounts());
 
   while (true) {
-    // Block until notified (or 50ms elapses for event polling).
+    // Blok sampai diberitahu (atau 50m berlalu untuk jajak pendapat peristiwa).
     // pdTRUE = clear the notification count on exit (acts as binary semaphore).
     uint32_t notified = ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(50));
 
     if (notified > 0) {
-      // Take mutex, copy command locally, release immediately
+      // Ambil mutex, copy perintah lokal, segera lepaskan
       DFPlayerCmdType type  = CMD_NONE;
       int             param = 0;
 
-      if (xSemaphoreTake(cmd->mutex, pdMS_TO_TICKS(100)) == pdTRUE) {
-        type  = cmd->type;
-        param = cmd->param;
-        cmd->type = CMD_NONE;   // consume
-        xSemaphoreGive(cmd->mutex);
+      if (xSemaphoreTake(perintah->mutex, pdMS_TO_TICKS(100)) == pdTRUE) {
+        type  = perintah->type;
+        param = perintah->param;
+        perintah->type = CMD_NONE;   // consume
+        xSemaphoreGive(perintah->mutex);
       }
 
       switch (type) {
@@ -152,11 +152,11 @@ void dfPlayerTask(void *pvParameters) {
       }
     }
 
-    // ---- Poll DFPlayer for async events (runs on timeout or after command) ----
+    // ---- Pemegang DFPlayer untuk event sinkron (berjalan pada waktu habis atau setelah perintah) ----
     if (dfPlayer.available()) {
-      uint8_t evType = dfPlayer.readType();
+      uint8_t evJenis = dfPlayer.readType();
       int     value  = dfPlayer.read();
-      switch (evType) {
+      switch (evJenis) {
         case DFPlayerPlayFinished:
           Serial.printf("[DFTask] Track %d finished\n", value);
           break;
@@ -179,25 +179,25 @@ void dfPlayerTask(void *pvParameters) {
 void setupDFPlayer() {
   Serial.println(F("DFPlayer ESP32 AI Thinker CAM"));
 
-  // Init shared command struct before task starts
-  sharedCmd.type  = CMD_NONE;
-  sharedCmd.param = 0;
-  sharedCmd.mutex = xSemaphoreCreateMutex();
-  if (!sharedCmd.mutex) {
+  // Inikan perintah bersama struct sebelum tugas dimulai
+  bersamaPerintah.type  = CMD_NONE;
+  bersamaPerintah.param = 0;
+  bersamaPerintah.mutex = xSemaphoreCreateMutex();
+  if (!bersamaPerintah.mutex) {
     Serial.println(F("Failed to create mutex!"));
     while (true) delay(1000);
   }
 
-  xTaskCreate( dfPlayerTask, "DFPlayerTask", 4096, &sharedCmd, 2, &dfTaskHandle);
+  xTaskCreate( dfPlayerTask, "DFPlayerTask", 4096, &bersamaPerintah, 2, &dfTugasPegangan);
 
   Serial.println(F("Ready. Commands: p<n>=play, s=stop, n=next, b=prev, +/-=vol, v<0-30>=set vol, r=random"));
 }
 
-/********** Following used for proof of concept only *************/
+/********** Mengikuti digunakan untuk bukti konsep saja *************/
 
 // -------------------------------------------------------
-// Serial command handler - only used for standalone testing
-// Enter commands via arduino monitor 
+// Penangan perintah seri - hanya digunakan untuk pengujian mandiri
+// Masukkan perintah melalui monitor arduino 
 // -------------------------------------------------------
 
 void handleSerialCommands() {
@@ -240,7 +240,7 @@ void setup() {
 }
 
 void loop() {
-  // only for standalone testing
+  // hanya untuk pengujian mandiri
   handleSerialCommands();
   vTaskDelay(pdMS_TO_TICKS(20));
 }

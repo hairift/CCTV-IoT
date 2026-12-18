@@ -1,8 +1,8 @@
 /*
-Usage: 
-  char value[FILE_NAME_LEN]; // Caller must ensure buffer is at least FILE_NAME_LEN bytes.
+Penggunaan: 
+  char value[FILE_NAME_LEN]; // Pemanggil harus menyediakan penyangga minimal FILE_NAME_LEN bita.
   String json = http.getString();
-  getJsonValue(json.c_str(), "find", value, nullptr, 1); // 'value' contains the returned string.
+  getJsonValue(json.c_str(), "find", value, nullptr, 1); // Nilai kembalian berupa teks di dalam value.
 
   s60sc 2026
 */
@@ -31,7 +31,7 @@ static inline __attribute__((always_inline)) bool isJsonWhitespace(char c) noexc
 
 static inline __attribute__((always_inline)) bool isDelimiterOrWhitespace(char c) noexcept {
   const auto uc = static_cast<unsigned char>(c);
-  if (uc <= 0x20) return true;  // whitespace and control characters
+  if (uc <= 0x20) return true;  // whitespace dan kontrol karakter
   return uc == ',' || uc == '}' || uc == ']';
 }
 
@@ -41,15 +41,15 @@ static inline void skipWhitespace(const char*& p, const char* end) {
 
 static Slice parseString(const char*& p, const char* end) {
   if (p >= end || *p != '"') return { nullptr, 0 };
-  p++;  // skip opening quote
+  p++;  // lewati tanda kutip pembukaan
   const char* start = p;
   while (p < end) {
     char c = *p;
     if (c == '\\' && (p + 1) < end) {
-      p += 2;  // skip escaped character safely
+      p += 2;  // lewati karakter yang lolos dengan aman
     } else if (c == '"') {
       size_t len = p - start;
-      p++;  // skip closing quote
+      p++;  // lewati tanda kutip penutup
       return { start, len };
     } else {
       p++;
@@ -67,17 +67,17 @@ static void skipValue(const char*& p, const char* end) {
   }
 
   if (c == '{') {
-    int depth = 1;
+    int kedalaman = 1;
     p++;
     while (p < end) {
-      char ch = *p;
-      if (ch == '"') {
+      char kanal = *p;
+      if (kanal == '"') {
         (void)parseString(p, end);
-      } else if (ch == '{') {
-        depth++;
+      } else if (kanal == '{') {
+        kedalaman++;
         p++;
-      } else if (ch == '}') {
-        depth--;
+      } else if (kanal == '}') {
+        kedalaman--;
         p++;
       } else {
         p++;
@@ -87,17 +87,17 @@ static void skipValue(const char*& p, const char* end) {
   }
 
   if (c == '[') {
-    int depth = 1;
+    int kedalaman = 1;
     p++;
     while (p < end) {
-      char ch = *p;
-      if (ch == '"') {
+      char kanal = *p;
+      if (kanal == '"') {
         (void)parseString(p, end);
-      } else if (ch == '[') {
-        depth++;
+      } else if (kanal == '[') {
+        kedalaman++;
         p++;
-      } else if (ch == ']') {
-        depth--;
+      } else if (kanal == ']') {
+        kedalaman--;
         p++;
       } else {
         p++;
@@ -105,7 +105,7 @@ static void skipValue(const char*& p, const char* end) {
     }
     return;
   }
-  // Skip number, boolean, or null
+  // Lewati nomor, boolean, atau null
   while (p < end && !isDelimiterOrWhitespace(*p)) p++;
 }
 
@@ -119,29 +119,29 @@ static Slice parseValue(const char*& p, const char* end) {
     skipValue(p, end);
     return { start, size_t(p - start) };
   }
-  // Skip number, boolean, or null
+  // Lewati nomor, boolean, atau null
   while (p < end && !isDelimiterOrWhitespace(*p)) p++;
 
-  // Trim trailing whitespace
+  // Trim tertinggal whitespace
   const char* finish = p;
   while (finish > start && isJsonWhitespace(*(finish - 1))) finish--;
 
   return { start, size_t(finish - start) };
 }
 
-static Slice findNthOccurrence(const char*& p, const char* end, const SearchContext& ctx, int& occurrence, int depth);
+static Slice findNthOccurrence(const char*& p, const char* end, const SearchContext& konteks, int& occurrence, int kedalaman);
 
 static Slice extractNestedValue(const char* obj, size_t len, const char* nestedKey, size_t nestedKeyLen) {
   const char* p = obj;
   const char* end = obj + len;
   int count = 0;
-  SearchContext ctx = { nestedKey, nestedKeyLen, 1, false, nullptr, 0 };
-  return findNthOccurrence(p, end, ctx, count, 0);
+  SearchContext konteks = { nestedKey, nestedKeyLen, 1, false, nullptr, 0 };
+  return findNthOccurrence(p, end, konteks, count, 0);
 }
 
-static Slice findNthOccurrence(const char*& p, const char* end, const SearchContext& ctx, int& occurrence, int depth) {
-  // Prevent stack overflow on deeply nested or malformed JSON (max 16 levels)
-  if (depth > 16) return { nullptr, 0 };
+static Slice findNthOccurrence(const char*& p, const char* end, const SearchContext& konteks, int& occurrence, int kedalaman) {
+  // Mencegah stack overflow pada JSON yang dalam atau salah bentuk (maksimal 16 tingkat)
+  if (kedalaman > 16) return { nullptr, 0 };
 
   skipWhitespace(p, end);
   if (p >= end) return { nullptr, 0 };
@@ -152,8 +152,8 @@ static Slice findNthOccurrence(const char*& p, const char* end, const SearchCont
     while (p < end) {
       skipWhitespace(p, end);
       if (p >= end) break;
-      char ch = *p;
-      if (ch == '}') {
+      char kanal = *p;
+      if (kanal == '}') {
         p++;
         break;
       }
@@ -164,22 +164,22 @@ static Slice findNthOccurrence(const char*& p, const char* end, const SearchCont
       p++;
       skipWhitespace(p, end);
 
-      bool match = (k.len == ctx.keyLen && memcmp(k.ptr, ctx.key, ctx.keyLen) == 0);
+      bool match = (k.len == konteks.keyLen && memcmp(k.ptr, konteks.key, konteks.keyLen) == 0);
       if (match) {
         occurrence++;
-        if (occurrence == ctx.targetOccurrence) {
+        if (occurrence == konteks.targetOccurrence) {
           Slice v = parseValue(p, end);
-          if (ctx.extractNested && v.ptr && v.len && *v.ptr == '{') {
-            return extractNestedValue(v.ptr, v.len, ctx.nestedKey, ctx.nestedKeyLen);
+          if (konteks.extractNested && v.ptr && v.len && *v.ptr == '{') {
+            return extractNestedValue(v.ptr, v.len, konteks.nestedKey, konteks.nestedKeyLen);
           }
           return v;
         } else {
           skipValue(p, end);
         }
       } else {
-        char nextC = *p;
-        if (nextC == '{' || nextC == '[') {
-          Slice r = findNthOccurrence(p, end, ctx, occurrence, depth + 1);
+        char berikutC = *p;
+        if (berikutC == '{' || berikutC == '[') {
+          Slice r = findNthOccurrence(p, end, konteks, occurrence, kedalaman + 1);
           if (r.ptr) return r;
         } else {
           skipValue(p, end);
@@ -194,13 +194,13 @@ static Slice findNthOccurrence(const char*& p, const char* end, const SearchCont
     while (p < end) {
       skipWhitespace(p, end);
       if (p >= end) break;
-      char ch = *p;
-      if (ch == ']') {
+      char kanal = *p;
+      if (kanal == ']') {
         p++;
         break;
       }
-      if (ch == '{' || ch == '[') {
-        Slice r = findNthOccurrence(p, end, ctx, occurrence, depth + 1);
+      if (kanal == '{' || kanal == '[') {
+        Slice r = findNthOccurrence(p, end, konteks, occurrence, kedalaman + 1);
         if (r.ptr) return r;
       } else {
         skipValue(p, end);
@@ -214,12 +214,12 @@ static Slice findNthOccurrence(const char*& p, const char* end, const SearchCont
 }
 
 bool getJsonValue(const char* json, const char* key, char* value, const char* nestedKey, int occurrence) {
-  // Returns nth occurrence (1-indexed, default is 1).
-  // If nestedKey is provided, extracts that field from the object value.
+  // Mengembalikan kemunculan nth (1-indexed, baku adalah 1).
+  // Jika nestedKey disediakan, ekstrak bidang itu dari nilai objek.
   if (!json || !key || !value) return false;
 
   size_t keyLen = strlen(key);
-  if (keyLen == 0) return false;  // Prevent matching empty keys
+  if (keyLen == 0) return false;  // Mencegah pencocokan kunci kosong
 
   const char* p = json;
   const char* end = json + strlen(json);
@@ -227,17 +227,17 @@ bool getJsonValue(const char* json, const char* key, char* value, const char* ne
   if (occurrence < 1) occurrence = 1;
 
   int count = 0;
-  SearchContext ctx = { key, keyLen, occurrence, nestedKey && nestedKey[0], nestedKey, nestedKeyLen };
-  Slice result = findNthOccurrence(p, end, ctx, count, 0);
+  SearchContext konteks = { key, keyLen, occurrence, nestedKey && nestedKey[0], nestedKey, nestedKeyLen };
+  Slice hasilAkhir = findNthOccurrence(p, end, konteks, count, 0);
 
-  if (!result.ptr) {
+  if (!hasilAkhir.ptr) {
     value[0] = '\0';
     return false;
   }
 
-  // Safe truncation to prevent buffer overflow
-  size_t len = (result.len < (FILE_NAME_LEN - 1)) ? result.len : (FILE_NAME_LEN - 1);
-  memcpy(value, result.ptr, len);
+  // Penggalan aman untuk mencegah buffer overflow
+  size_t len = (hasilAkhir.len < (FILE_NAME_LEN - 1)) ? hasilAkhir.len : (FILE_NAME_LEN - 1);
+  memcpy(value, hasilAkhir.ptr, len);
   value[len] = '\0';
   return true;
 }

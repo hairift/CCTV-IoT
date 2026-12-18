@@ -1,4 +1,4 @@
-// Global generic declarations
+// Deklarasi generik global
 //
 // s60sc 2021, 2022, 2026
 
@@ -14,16 +14,16 @@
 #define DEV_ONLY
 #endif
 #ifdef DEV_ONLY
-// to compile with -Wall -Werror=all -Wextra
+// untuk mengkompilasi dengan -Wall -Weror=all -Wextra
 #pragma GCC diagnostic error "-Wformat=2"
 #pragma GCC diagnostic ignored "-Wformat-truncation"
 #pragma GCC diagnostic ignored "-Wformat-y2k"
 #pragma GCC diagnostic ignored "-Wunused-function"
 #pragma GCC diagnostic ignored "-Wmissing-field-initializers"
-//#pragma GCC diagnostic ignored "-Wunused-variable"
-//#pragma GCC diagnostic ignored "-Wunused-but-set-variable"
-//#pragma GCC diagnostic ignored "-Wignored-qualifiers"
-//#pragma GCC diagnostic ignored "-Wclass-memaccess"
+//#pragma GCC diagnostik diabaikan "-Wunused-variabel"
+//#Pragma GCC diagnostik diabaikan "-Wunused-but-set-variabel"
+//#Pragma GCC diagnostik diabaikan "-Wignored-qualfiers"
+//#Pragma GCC diagnostik diabaikan "-Wclass-memaccesscity"
 #pragma GCC diagnostic ignored "-Wvolatile"
 #endif
 
@@ -62,14 +62,14 @@
 #define ADC_SAMPLES 16
 #if CONFIG_IDF_TARGET_ESP32S3 || CONFIG_IDF_TARGET_ESP32S2
 #define ADC_BITS 13
-#define MAX_ADC 8191 // maximum ADC value at given resolution
+#define MAX_ADC 8191 // Nilai maksimum ADC pada resolusi ini
 #else
 #define ADC_BITS 12
-#define MAX_ADC 4095 // maximum ADC value at given resolution
+#define MAX_ADC 4095 // Nilai maksimum ADC pada resolusi ini
 #endif
 #define CENTER_ADC (MAX_ADC / 2) 
 
-// data folder defs
+// folder data def
 #define DATA_DIR "/data"
 #define HTML_EXT ".htm"
 #define TEXT_EXT ".txt"
@@ -87,7 +87,7 @@
 #define FILLSTAR "****************************************************************"
 #define DELIM '~'
 
-// general defs
+// Def umum
 #define ONEMEG (1024 * 1024)
 #define MAX_PWD_LEN 64
 #define MAX_HOST_LEN 32
@@ -95,101 +95,101 @@
 #define BOUNDARY_VAL "123456789000000000000987654321"
 #define SF_LEN 128
 #define WAV_HDR_LEN 44
-#define RAM_LOG_LEN (512 * 13) // size of system message log in bytes stored in slow RTC ram (max 8KB - vars)
+#define RAM_LOG_LEN (512 * 13) // Ukuran log dalam RAM RTC lambat (8 KB dikurangi variabel lain)
 #define MIN_STACK_FREE 512
 #define STARTUP_FAIL "Startup Failure: "
-#define MAX_PAYLOAD_LEN 672 // set bigger than any incoming websocket payload (20ms audio)
+#define MAX_PAYLOAD_LEN 672 // Harus melebihi muatan WebSocket terbesar (audio 20 ms)
 #define NULL_TEMP -127
 #define OneMHz 1000000
 #define USECS 1000000
 #define MAGIC_NUM 987654321
 #define MAX_FAIL 5
-#define PANIC_DELAY 5 // seconds before restart after panic
-#define DAY_LENGTH (24 * 60 * 60) // in secs
-#define LOG_MAX_ARGS 8   // max arguments per log message
-#define LOG_STR_AREA 128 // store %s arguments for one message
+#define PANIC_DELAY 5 // Jeda dalam detik sebelum mulai ulang setelah kegagalan fatal
+#define DAY_LENGTH (24 * 60 * 60) // Dalam detik
+#define LOG_MAX_ARGS 8   // Batas argumen per pesan log
+#define LOG_STR_AREA 128 // Simpan argumen %s untuk satu pesan
 #define HB_PING 0xF0
 #define HB_PONG 0xF1
 
-enum RemoteFail {SETASSIST, GETEXTIP, TGRAMCONN, FSFTP, EMAILCONN, EXTERNALHB, BLOCKLIST, GETEXTMSL, GETEXTMAG, GETEXTNOCT, REMFAILCNT}; // REMFAILCNT always last
-enum class Brightness : uint8_t  { Off = 0, Low, Medium, High, Full, Count }; //  Perceived brightness 25/50/75/100%
-enum class LedType : uint8_t { Mono = 0, WS2812, RGB3Pin }; // Status LED type
+enum RemoteFail {SETASSIST, GETEXTIP, TGRAMCONN, FSFTP, EMAILCONN, EXTERNALHB, BLOCKLIST, GETEXTMSL, GETEXTMAG, GETEXTNOCT, REMFAILCNT}; // REMFAILCNT selalu bertahan
+enum class Brightness : uint8_t  { Off = 0, Low, Medium, High, Full, Count }; //  Peniruan kecerahan 25/50/75/100%
+enum class LedType : uint8_t { Mono = 0, WS2812, RGB3Pin }; // Tipe LED status
 
-// global mandatory app specific functions, in appSpecific.cpp 
+// Fungsi global wajib untuk aplikasi di appSpecific.cpp 
 bool appDataFiles();
 bool appSetup(); 
 bool appSpecificSMTP();
 esp_err_t appSpecificSustainHandler(httpd_req_t* req);
-esp_err_t appSpecificWebHandler(httpd_req_t *req, const char* variable, const char* value);
-void appSpecificWsBinHandler(uint8_t* wsMsg, size_t wsMsgLen);
-void appSpecificWsHandler(const char* wsMsg);
+esp_err_t appSpecificWebHandler(httpd_req_t *req, const char* variabel, const char* value);
+void appSpecificWsBinHandler(uint8_t* wsPesan, size_t wsPesanPanjang);
+void appSpecificWsHandler(const char* wsPesan);
 void appSpecificTelegramTask(void* p);
 char* buildAppJsonString(bool filter);
-bool updateAppStatus(const char* variable, const char* value, bool fromUser = true);
+bool updateAppStatus(const char* variabel, const char* value, bool dariPengguna = true);
 
-// global general utility functions in utils.cpp / utilsFS.cpp / peripherals.cpp etc
+// Fungsi utilitas di utils.cpp, utilsFS.cpp, peripherals.cpp dan modul lain
 void auxProcess(const uint8_t* payload, uint8_t length);
-void auxPeriphSend(const char cmd, int controlVal = 0, bool cmdOnly = true);
+void auxPeriphSend(const char perintah, int kendaliNilaiSingkat = 0, bool perintahKhusus = true);
 void auxResponse(const uint8_t* payload, uint8_t length);
 void buildJsonString(uint8_t filter);
-bool calcProgress(int progressVal, int totalVal, int percentReport, uint8_t &pcProgress);
-bool changeExtension(char* fileName, const char* newExt);
+bool calcProgress(int kemajuanNilaiSingkat, int nilaiSingkatTotal, int persenLaporan, uint8_t &pcKemajuan);
+bool changeExtension(char* namaBerkas, const char* luarBaru);
 bool checkAlarm();
 bool checkAppReady();
 bool checkAuth(httpd_req_t* req);
 void checkDataFiles();
 bool checkFreeStorage();
-bool checkI2Cdevice(const char* devName);
-void checkMemory(const char* source = "");
-uint32_t checkStackUse(TaskHandle_t thisTask, int taskIdx);
-void debugMemory(const char* caller);
-void dateFormat(char* inBuff, size_t inBuffLen, bool isFolder);
-void deleteFolderOrFile(const char* deleteThis);
+bool checkI2Cdevice(const char* perangkatNama);
+void checkMemory(const char* sumber = "");
+uint32_t checkStackUse(TaskHandle_t iniTugas, int indeksTugas);
+void debugMemory(const char* pemanggil);
+void dateFormat(char* masukTampungan, size_t masukTampunganPanjang, bool isFolder);
+void deleteFolderOrFile(const char* hapusIni);
 void devCheck();
 void devSetup();
-void doAppPing(bool timeSynced);
-void doRestart(const char* restartStr);
+void doAppPing(bool waktuTersinkron);
+void doRestart(const char* mulaiUlangTeks);
 esp_err_t downloadFile(File& df, httpd_req_t* req);
-void dumpAllocs(const char* caller = "", uint32_t minSize = 4096);
+void dumpAllocs(const char* pemanggil = "", uint32_t ukuranDataMinimum = 4096);
 void emailAlert(const char* _subject, const char* _message);
 const char* encode64(const char* inp);
-const uint8_t* encode64chunk(const uint8_t* inp, size_t rem);
-const char* espErrMsg(esp_err_t errCode);
-void externalAlert(const char* subject, const char* message);
-bool externalPeripheral(byte pinNum, uint32_t outputData = 0);
-esp_err_t extractHeaderVal(httpd_req_t *req, const char* variable, char* value, size_t valueSize);
-esp_err_t extractQueryKeyVal(httpd_req_t *req, char* variable, char* value, size_t valueSize);
+const uint8_t* encode64chunk(const uint8_t* inp, size_t sisa);
+const char* espErrMsg(esp_err_t galatKode);
+void externalAlert(const char* subjek, const char* isiPesan);
+bool externalPeripheral(byte jumlahPin, uint32_t dataKeluaran = 0);
+esp_err_t extractHeaderVal(httpd_req_t *req, const char* variabel, char* value, size_t nilaiUkuranData);
+esp_err_t extractQueryKeyVal(httpd_req_t *req, char* variabel, char* value, size_t nilaiUkuranData);
 esp_err_t fileHandler(httpd_req_t* req, bool download = false);
-void flush_log(bool andClose = false);
-char* fmtSize (uint64_t sizeVal);
-void formatElapsedTime(char* timeStr, uint32_t timeVal, bool noDays = false);
-void formatHex(const char* inData, size_t inLen);
-const char* formatIPstr(bool getAP = false);
+void flush_log(bool andTutup = false);
+char* fmtSize (uint64_t ukuranDataNilaiSingkat);
+void formatElapsedTime(char* waktuTeks, uint32_t waktuNilaiSingkat, bool nomorHari = false);
+void formatHex(const char* masukData, size_t masukPanjang);
+const char* formatIPstr(bool ambilAP = false);
 bool formatSDcard();
-bool fsStartTransfer(const char* fileFolder);
-const char* getEncType(int ssidIndex);
+bool fsStartTransfer(const char* direktoriBerkasBerkas);
+const char* getEncType(int ssidIndeksUrut);
 void getExtIP();
 time_t getEpoch();
 size_t getFreeStorage();
 uint32_t getFrequency();
-int getLogStartPtr(int startPtr);
-float getNTCcelsius(uint16_t resistance, float oldTemp);
-void goToSleep(bool deepSleep);
+int getLogStartPtr(int penunjukAwal);
+float getNTCcelsius(uint16_t hambatan, float sementaraLama);
+void goToSleep(bool lelapTidur);
 bool handleWebDav(httpd_req_t* rreq);
-void initStatus(int cfgGroup, int delayVal);
+void initStatus(int setelanKelompok, int tundaNilaiSingkat);
 bool isPathTraversal(const char* path);
 void killSocket(int skt = -99);
 bool getJsonValue(const char* json, const char* key, char* value, const char* nestedKey = nullptr, int occurrence = 1);
 void listBuff(const uint8_t* b, size_t len); 
-bool listDir(const char* fname, char* jsonBuff, size_t jsonBuffLen, const char* extension);
+bool listDir(const char* namaFile, char* tampunganJson, size_t jsonTampunganPanjang, const char* extension);
 void loadCerts();
 bool loadConfig();
 bool logFlush(uint32_t timeout_ms);
 void logLine();
 bool logSetup();
 void OTAprereq();
-bool parseJson(int rxSize);
-bool prepFreq(int maxFreq, int sampleInterval);
+bool parseJson(int rxUkuranData);
+bool prepFreq(int frekuensiMaksimum, int jedaSampel);
 bool prepI2C();
 void prepPeripherals();
 void prepSMTP();
@@ -199,60 +199,60 @@ void prepUpload();
 void printAllTasksInfo();
 void reloadConfigs();
 float readInternalTemp();
-float readTemperature(bool isCelsius, bool onlyDS18 = false);
+float readTemperature(bool apakahCelsius, bool khususDS18 = false);
 float readVoltage();
 void logReleaseEspLog();
 void remote_log_init();
-void remoteServerClose(Client& client);
-bool remoteServerConnect(Client& client, const char* host, uint16_t port, uint8_t idx);
-bool remoteServerConnect(NetworkClientSecure& client, const char* host, uint16_t port, uint8_t idx);
-bool remoteServerConnect(NetworkClientSecure& client, const char* host, uint16_t port, const char* cert, uint8_t idx);
+void remoteServerClose(Client& klien);
+bool remoteServerConnect(Client& klien, const char* inang, uint16_t port, uint8_t indeks);
+bool remoteServerConnect(NetworkClientSecure& klien, const char* inang, uint16_t port, uint8_t indeks);
+bool remoteServerConnect(NetworkClientSecure& klien, const char* inang, uint16_t port, const char* sertifikat, uint8_t indeks);
 void remoteServerReset();
 void removeChar(char* s, char c);
 void replaceChar(char* s, char c, char r);
 void resetCrashLoop();
 void reset_log();
-void resetWatchDog(int wdIndex, uint32_t wdTimeout = 1);
-bool retrieveConfigVal(const char* variable, char* value);
+void resetWatchDog(int wdIndeksUrut, uint32_t wdBatasWaktu = 1);
+bool retrieveConfigVal(const char* variabel, char* value);
 void runStatusCheck();
 void runTaskStats(bool _onceOnly = false);
-void saveRamLog(const char* ramLogName);
-esp_err_t sendChunks(File df, httpd_req_t *req, bool endChunking = true);
-void sendSSE(const char* eventType, const char* eventData);
-void setFolderName(const char* fname, char* fileName, size_t fileNameSize);
-void setLamp(uint8_t newLampLevel);
-void setPeripheralResponse(const byte pinNum, const uint32_t responseData);
+void saveRamLog(const char* ramLogNama);
+esp_err_t sendChunks(File df, httpd_req_t *req, bool chunkingAkhir = true);
+void sendSSE(const char* jenisPeristiwa, const char* dataPeristiwa);
+void setFolderName(const char* namaFile, char* namaBerkas, size_t berkasNamaUkuranData);
+void setLamp(uint8_t baruLampuTingkat);
+void setPeripheralResponse(const byte jumlahPin, const uint32_t dataRespons);
 void setupADC();
 void showHWM(const char* msg);
 void showProgress(const char* marker = ".");
 void showSys();
-uint16_t smoothAnalog(int analogPin, int samples = ADC_SAMPLES);
-float smoothSensor(float latestVal, float smoothedVal, float alpha);
+uint16_t smoothAnalog(int analogPin, int sampelTotal = ADC_SAMPLES);
+float smoothSensor(float terbaruNilaiSingkat, float halusNilaiSingkat, float alpha);
 void startOTAtask();
-void startSecTimer(bool startTimer);
+void startSecTimer(bool pewaktuAwal);
 bool startStorage();
 bool startWebServer();
 void stopPing();
-void syncToBrowser(uint32_t browserUTC);
-char* toCase(char *s, bool toLower = true);
+void syncToBrowser(uint32_t perambanUTC);
+char* toCase(char *s, bool keKecil = true);
 char* trim(char* str);
 bool uartTxPayload(const uint8_t *payload, uint8_t length);
 void updateAuthCache();
-bool updateConfigVect(const char* variable, int value);
-bool updateConfigVect(const char* variable, const char* value);
-void updateStatus(const char* variable, const char* _value, bool fromUser = true);
+bool updateConfigVect(const char* variabel, int value);
+bool updateConfigVect(const char* variabel, const char* value);
+void updateStatus(const char* variabel, const char* _value, bool dariPengguna = true);
 esp_err_t uploadHandler(httpd_req_t *req);
-void urlDecode(char* inVal);
-bool urlEncode(const char* inVal, char* encoded, size_t maxSize);
+void urlDecode(char* masukNilaiSingkat);
+bool urlEncode(const char* masukNilaiSingkat, char* tersandi, size_t ukuranDataMaksimum);
 bool updateGNSS();
-uint32_t usePeripheral(const byte pinNum, const uint32_t receivedData);
+uint32_t usePeripheral(const byte jumlahPin, const uint32_t diterimaData);
 bool utilsStartup();
 bool printWakeupReason();
 void wsAsyncSendBinary(uint8_t* data, size_t len);
-bool wsAsyncSendJson(const char* dataType, const char* wsData);
+bool wsAsyncSendJson(const char* jenisData, const char* wsData);
 bool wsAsyncSendText(const char* wsData);
 
-// unified networking helpers (WiFi or Ethernet)
+// asisten jaringan terpadu (WiFi atau Ethernet)
 bool startNetwork(bool firstcall = true);
 const char* netMacAddress();
 int netRSSI();
@@ -261,17 +261,17 @@ bool netIsConnected();
 void startMqttClient();  
 void stopMqttClient();  
 void mqttPublish(const char* payload);
-void mqttPublishPath(const char* suffix, const char* payload, const char *device = "sensor");
+void mqttPublishPath(const char* akhiran, const char* payload, const char *device = "sensor");
 // telegram.cpp
 bool getTgramUpdate(char* response);
-bool sendTgramMessage(const char* info, const char* item, const char* parseMode);
-bool sendTgramPhoto(uint8_t* photoData, size_t photoSize, const char* caption);
-bool sendTgramFile(const char* fileName, const char* contentType, const char* caption);
-void tgramAlert(const char* subject, const char* message);
+bool sendTgramMessage(const char* info, const char* butir, const char* uraiMode);
+bool sendTgramPhoto(uint8_t* fotoTunggalData, size_t fotoTunggalUkuranData, const char* keterangan);
+bool sendTgramFile(const char* namaBerkas, const char* isiJenis, const char* keterangan);
+void tgramAlert(const char* subjek, const char* isiPesan);
 // externalHeartbeat.cpp
 void sendExternalHeartbeat();
 
-/******************** Global utility declarations *******************/
+/******************** Deklarasi utilitas global *******************/
 
 extern char AP_SSID[];
 extern char AP_Pass[];
@@ -279,125 +279,125 @@ extern char AP_ip[];
 extern char AP_sn[];
 extern char AP_gw[];
 
-extern int netMode; // 0=WiFi, 1=Ethernet, 2=Eth+AP
-extern char hostName[]; //Host name for ddns
-extern char ST_SSID[]; //Router ssid
-extern char ST_Pass[]; //Router passd
-extern bool useHttps;
-extern bool useSecure;
-extern bool useFtps;
+extern int jaringanMode; // 0=WiFi, 1=Ethernet, 2=Eth+AP
+extern char namaHost[]; //Nama host untuk ddns
+extern char ST_SSID[]; //Say Router
+extern char ST_Pass[]; //Router lewat
+extern bool gunakanHttps;
+extern bool gunakanAman;
+extern bool gunakanFtps;
 
-extern char ST_ip[]; //Leave blank for dhcp
+extern char ST_ip[]; //Tinggalkan kosong untuk dhcp
 extern char ST_sn[];
 extern char ST_gw[];
 extern char ST_ns1[];
 extern char ST_ns2[];
-extern char extIP[];
+extern char luarIP[];
 
-extern int ethCS;   // chip select
-extern int ethInt;  // interrupt
+extern int ethCS;   // pilih chip
+extern int ethBulat;  // interrupt
 extern int ethRst;  // reset
-extern int ethSclk; // SPI clock
-extern int ethMiso; // SPI data pin
-extern int ethMosi; // SPI data pin
+extern int ethSclk; // Jam SPI
+extern int ethMiso; // Data pin SPI
+extern int ethMosi; // Data pin SPI
 
 extern char Auth_Name[]; 
 extern char Auth_Pass[];
 
-extern int responseTimeoutSecs; // how long to wait for remote server in secs
-extern bool allowAP; // set to true to allow AP to startup if cannot reconnect to STA (router)
-extern uint32_t wifiTimeoutSecs; // how often to check wifi status
-extern bool wifiPower;
-extern uint8_t percentLoaded;
-extern int refreshVal;
-extern bool dataFilesChecked;
-extern char ipExtAddr[];
-extern bool doGetExtIP;
-extern bool setExtIP;
-extern bool usePing; // set to false if problems related to this issue occur: https://github.com/s60sc/ESP32-CAM_MJPEG2SD/issues/221
+extern int responsBatasWaktuDetik; // berapa lama menunggu server jauh dalam detik
+extern bool izinkanAP; // Gunakan true agar AP aktif jika perangkat gagal terhubung kembali ke perute
+extern uint32_t wifiBatasWaktuDetik; // seberapa sering memeriksa status wifi
+extern bool dayaWifi;
+extern uint8_t persenTermuat;
+extern int segarkanNilaiSingkat;
+extern bool dataDaftarBerkasDiperiksa;
+extern char ipLuarAlamatPerangkat[];
+extern bool jalankanAmbilLuarIP;
+extern bool aturLuarIP;
+extern bool gunakanPing; // Gunakan false jika menemui masalah di https://github.com/s60sc/ESP32-CAM_MJPEG2SD/issues/221
 extern uint16_t sustainId;
-extern bool heartBeatDone;
-extern TaskHandle_t heartBeatHandle;
-extern TaskHandle_t checkDataHandle;
-extern TaskHandle_t statusCheckHandle;
-extern char portFwd[];
+extern bool jantungDenyutSelesai;
+extern TaskHandle_t jantungDenyutPegangan;
+extern TaskHandle_t periksaDataPegangan;
+extern TaskHandle_t statusDataPeriksaPegangan;
+extern char portMaju[];
 extern float latLon[];
-extern uint32_t deepSleepTimer;
+extern uint32_t lelapTidurPewaktu;
 
-// remote file server
-extern char fsServer[];
-extern char ftpUser[];
+// server berkas remote
+extern char fsPeladen[];
+extern char ftpPengguna[];
 extern uint16_t fsPort;
 extern char FS_Pass[];
 extern char fsWd[];
-extern bool autoUpload;
-extern bool deleteAfter;
-extern bool fsUse;
-extern char inFileName[];
+extern bool otomatisUnggah;
+extern bool hapusSetelah;
+extern bool fsGunakan;
+extern char masukBerkasNama[];
 
-//  SMTP server
+//  Server SMTP
 extern char smtp_login[];
 extern char SMTP_Pass[];
-extern char smtp_email[];
-extern char smtp_server[];
+extern char smtp_Surel[];
+extern char smtp_Peladen[];
 extern uint16_t smtp_port;
-extern bool smtpUse; // whether or not to use smtp
-extern int emailCount;
+extern bool smtpGunakan; // apakah akan menggunakan smtp
+extern int surelJumlahTotal;
 
-// Mqtt broker
-extern bool mqtt_active;
-extern char mqtt_broker[];
+// Broker Mqtt
+extern bool mqtt_Aktif;
+extern char mqtt_Perantara[];
 extern char mqtt_port[];
-extern char mqtt_user[];
-extern char mqtt_user_Pass[];
-extern char mqtt_topic_prefix[];  
+extern char mqtt_Pengguna[];
+extern char mqtt_Pengguna_Sandi[];
+extern char mqtt_Topik_Awalan[];  
 
-// control sending alerts 
-extern size_t alertBufferSize;
-extern size_t maxAlertBuffSize;
+// kontrol pengiriman peringatan 
+extern size_t peringatanPenyanggaUkuranData;
+extern size_t maksimumPeringatanTampunganUkuranData;
 extern byte* alertBuffer;
 
 // Telegram
-extern bool tgramUse;
+extern bool tgramGunakan;
 extern char tgramToken[];
 extern char tgramChatId[];
 extern char tgramHdr[];
 
-// web serve
+// Layanan web
 extern char timezone[];
-extern char ntpServer[];
-extern const char* setupPage_html;
-extern const char* otaPage_html;
-extern const char* failPageS_html;
-extern const char* failPageE_html;
-extern char startupFailure[];
-extern char* serverCerts[];
+extern char ntpPeladen[];
+extern const char* persiapanHalaman_Html;
+extern const char* otaHalaman_Html;
+extern const char* failHalamanS_Html;
+extern const char* failHalamanE_Html;
+extern char awalSistemKegagalan[];
+extern char* certsPeladen[];
 
-// app status
-extern uint8_t alarmHour;
-extern char* jsonBuff; 
+// status app
+extern uint8_t jamAlarm;
+extern char* tampunganJson; 
 extern bool dbgVerbose;
 extern bool sdLog;
-extern int logType;
-extern char messageLog[];
-extern uint16_t mlogEnd;
-extern bool timeSynchronized;
-extern bool monitorOpen;
-extern time_t currEpoch;
+extern int jenisLog;
+extern char logIsiPesan[];
+extern uint16_t mlogAkhir;
+extern bool waktuSinkron;
+extern bool pemantauTerbuka;
+extern time_t epokKini;
 extern bool RCactive;
-extern int wakePin;
-extern int wakeLevel;
-extern UBaseType_t uxHighWaterMarkArr[];
+extern int bangunPin;
+extern int bangunTingkat;
+extern UBaseType_t uxHighWaterTandaArr[];
 extern UBaseType_t STACK_MEM;
-extern bool appSetupDone;
+extern bool aplikasiPersiapanSelesai;
 
-// SD storage
-extern int sdMinCardFreeSpace; // Minimum amount of card free Megabytes before freeSpaceMode action is enabled
-extern int sdFreeSpaceMode; // 0 - No Check, 1 - Delete oldest dir, 2 - Upload to ftp and then delete folder on SD 
-extern bool formatIfMountFailed ; // Auto format the file system if mount failed. Set to false to not auto format.
-extern const char* storageType;
+// Penyimpanan SD
+extern int sdMinimumKartuBebasRuang; // Jumlah minimum kartu gratis Megabytes sebelum aksi freeSpaceMode diaktifkan
+extern int sdBebasRuangMode; // 0 - Tidak Periksa, 1 - Hapus dir tertua, 2 - Unggah ke ftp dan hapus folder di SD 
+extern bool formatIfKaitkanGagal ; // Format otomatis sistem berkas bila kait gagal. Tata ke false untuk tidak format otomatis.
+extern const char* penyimpananJenis;
 
-// I2C pins
+// Pin I2C
 extern int I2C0sda;
 extern int I2C0scl;
 extern int I2C1sda;
@@ -439,11 +439,11 @@ extern int I2C1scl;
   (method == HTTP_UNLINK) ? "UNLINK" : \
   "UNKNOWN"
 
-/*********************** Log formatting ************************/
+/*********************** Pemformatan log ************************/
 
 #include "esp_debug_helpers.h"
 
-// log levels
+// tingkat log
 enum logLevel_t : uint8_t {
   LOG_LEVEL_RAW = 0,
   LOG_LEVEL_COMMAND,
@@ -455,18 +455,18 @@ enum logLevel_t : uint8_t {
   LOG_LEVEL_VERBOSE
 };
 
-// queued data types
+// tipe data antrian
 enum logArgType_t : uint8_t {
   LOG_ARG_INT,
   LOG_ARG_UINT,
   LOG_ARG_DOUBLE,
-  LOG_ARG_STR,      // v.str_off = offset into entry strs[]
+  LOG_ARG_STR,      // v.str_off = ofset kedalam entry strs[]
   LOG_ARG_PTR
 };
 
 struct logArg_t {
   logArgType_t type;
-  uint8_t size;     // sizeof original integer type (for %x/%u of negatives)
+  uint8_t size;     // ukuran dari tipe integer asli (untuk %x/%u dari negatif)
   union {
     int64_t   i;
     uint64_t  u;
@@ -477,9 +477,9 @@ struct logArg_t {
 };
 
 struct logEntry_t {
-  const char* fmt;   // static lifetime
-  const char* file;             // __FILE__, static lifetime (path stripped in the log task)
-  const char* func;             // __FUNCTION__, static lifetime
+  const char* fmt;   // statik lifetime
+  const char* file;             // __FILE_, masa hidup statis (jalan tercabut dalam tugas log)
+  const char* func;             // __FUNCTION___, masa hidup statis
   uint16_t line;                // __LINE__
   const char* timestamp;
   uint8_t level;
@@ -487,7 +487,7 @@ struct logEntry_t {
   uint8_t raw = 0;    // 1 = line captured from esp_log: already fully decorated by IDF, 2 = verbatim (LOG_RAW. LOG_CMD) 
   uint16_t str_used;
   logArg_t args[LOG_MAX_ARGS];
-  char strs[LOG_STR_AREA + 1]; // last byte is always NUL (target of "empty" strings)
+  char strs[LOG_STR_AREA + 1]; // byte terakhir selalu NUL (target dari string "kosong")
 };
 
 
@@ -499,7 +499,7 @@ static inline void logFormatCheck(const char *, ...) {}
 
 template <class> struct logAlways_false : std::false_type {};
 
-// Stores one argument with its type; no formatting happens here.
+// Simpan satu argumen beserta jenisnya tanpa mengatur format
 template <typename T>
 inline void logPush(logEntry_t* e, T value) {
   logArg_t &a = e->args[e->nargs++];
@@ -530,9 +530,9 @@ template <typename... Args>
 static inline void logSubmit(logLevel_t level, const char* timestamp, const char* file, int line, const char* func, const char* fmt, Args... args) {
   static_assert(sizeof...(Args) <= LOG_MAX_ARGS, "ERR: too many args, increase LOG_MAX_ARGS");
   logEntry_t* e = logAcquire(level, timestamp, file, line, func, fmt);
-  if (!e) return; // pool empty or not initialised: drop, never block
+  if (!e) return; // pool kosong atau tidak terinisialisasi: drop, never block
   if (!timestamp[0]) e->raw = 2;
-  (logPush(e, args), ...); // left-to-right
+  (logPush(e, args), ...); // kiri-ke-kanan
   logPost(e);
 }
 
@@ -552,9 +552,9 @@ static inline void logSubmit(logLevel_t level, const char* timestamp, const char
 #define LOG_DBG(fmt, ...) do {LOG_SUBMIT(LOG_LEVEL_DEBUG, fmt, ##__VA_ARGS__); delay(FLUSH_DELAY);} while(0)
 #define LOG_VRB(fmt, ...) do {if (dbgVerbose) LOG_SUBMIT(LOG_LEVEL_VERBOSE, fmt, ##__VA_ARGS__);} while(0)
 #define LOG_CMD(fmt, ...) LOG_SUBMIT(LOG_LEVEL_COMMAND, fmt, ##__VA_ARGS__)
-#define LOG_PRT(buff, bufflen) log_print_buf((const uint8_t*)buff, bufflen)
+#define LOG_PRT(tampungan, bufflen) log_print_buf((const uint8_t*)tampungan, bufflen)
 
-// function call backtrace for decoding, frames is number indicating depth limit
+// pemanggilan fungsi backtrace untuk decoding, bingkai adalah nomor yang menunjukkan batas kedalaman
 #define LOG_TRC(frames) \
   do { \
   Serial.setDebugOutput(true);  \

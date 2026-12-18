@@ -1,25 +1,25 @@
 
-// I2C driver and devices
+// Driver I2C dan perangkat
 //
-// OLED SSD1306 display 128*64
+// Tampilan OLED SSD1306 128*64
 // PCF8591 ADC
-// BM*280 temperature, pressure, altitude for BMP280, + humidity for BME280
-// MPU6050 6 axis accel & gyro
-// MPU9250 (MPU6500 + AK8963) 9 axis accel & gyro & mag
-// VL53L1X TOF distance sensor
+// Suhu BM*280, tekanan, ketinggian untuk BMP280 , + kelembaban untuk BME280
+// Aksel sumbu MPU6050 6 & gyro
+// MPU9250 (MPU6500 + AK8963) 9 sumbu aksel & gyro
+// Sensor jarak VL53L1X TOF
 // DS3231 RTC
-// LCD 1602 display 2*16 
+// LCD 1602 tampilan 2*16 
 //
-// To enable a device, set the appropriate USE_* define in appGlobals.h
+// Aktifkan makro USE_* perangkat di AI-CCTV-IoT.h
 //
 // s60sc 2023, 2024, 2025, 2026
-// incorporates contributions from rjsachse
+// Memuat kontribusi rjsachse
 
 #include "appGlobals.h"
 
 #if INCLUDE_I2C
 
-#define SENSOR_TIMEOUT 100 // max time in ms to wait for sensor response
+#define SENSOR_TIMEOUT 100 // Batas waktu respons sensor dalam ms
 #if defined(CONFIG_IDF_TARGET_ESP32S3)
 #define I2C0_CLOCK_HZ 400000
 #else
@@ -29,20 +29,20 @@
 
 #include <Wire.h>
 
-// define which pins to use for I2C bus in call to initializeI2C()
-// if pins not correctly defined for board, spurious results will occur
+// Pilih pin bus I2C saat memanggil initializeI2C()
+// jika pin tidak didefinisikan dengan benar untuk papan, hasil spurious akan terjadi
 int I2C0sda = -1;
 int I2C0scl = -1;
 int I2C1sda = -1;
 int I2C1scl = -1;
-static byte I2CDATA[10]; // store I2C data received or to be sent 
+static byte I2CDATA[10]; // simpan data I2C yang diterima atau dikirim 
 static int I2C0devices = -1;
 static int I2C1devices = -1;
-static bool isShared = false;
+static bool apakahBersama = false;
   
-// I2C device names, indexed by address
-static bool deviceStatus[128] = {false}; // whether device present
-static const char* clientName[128] = {
+// I2C nama perangkat, diindeks oleh alamat
+static bool statusDataPerangkatKeras[128] = {false}; // apakah perangkat ada
+static const char* namaKlien[128] = {
   "", "", "", "", "", "", "", "", "", "", "", "", "AK8963", "", "", "",
   "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "PY260",
   "", "", "", "", "", "", "", "LCD1602", "", "VL531LX", "", "", "", "", "", "",
@@ -54,90 +54,90 @@ static const char* clientName[128] = {
 
 static void prepI2Cdevices();
 
-/********************* Generic I2C Utilities ***********************/
+/********************* Utilitas I2C Generik ***********************/
 
-static bool doTransmission(int clientAddr, bool scanning, int whichI2C = 0, TwoWire *thisWire = &Wire) {
-  // common function used to send request to I2C device and determine outcome
-  byte result = thisWire->endTransmission(true);
-    /*1: data too long to fit in transmit buffer
-      2: received NACK on transmit of address
-      3: received NACK on transmit of data
+static bool doTransmission(int alamatPerangkatKlien, bool scanning, int pilihanI2C = 0, TwoWire *iniWire = &Wire) {
+  // fungsi umum digunakan untuk mengirim permintaan ke perangkat I2C dan menentukan hasil
+  byte hasilAkhir = iniWire->endTransmission(true);
+    /*1: data terlalu panjang untuk muat dalam buffer mengirimkan
+      2: diterima NACK saat mengirimkan alamat
+      3: diterima NACK saat mengirimkan data
       4: other error, e.g. switched off 
-      5: i2c busy 
-      8: unknown pcf8591 status */
-  if (!scanning && result > 0) LOG_WRN("Client %s on I2C%d at addr 0x%02X with connection error: %d", 
-      clientName[clientAddr], whichI2C, clientAddr, result);
-  return result == 0;
+      5.2c sibuk 
+      8: status pcf8591 tidak diketahui */
+  if (!scanning && hasilAkhir > 0) LOG_WRN("Client %s on I2C%d at addr 0x%02X with connection error: %d", 
+      namaKlien[alamatPerangkatKlien], pilihanI2C, alamatPerangkatKlien, hasilAkhir);
+  return hasilAkhir == 0;
 }
 
-static void scanI2C(int whichI2C = 0, TwoWire *thisWire = &Wire) {
-  // find details of any active I2C devices
-  LOG_INF("I2C%d device scanning", whichI2C);
+static void scanI2C(int pilihanI2C = 0, TwoWire *iniWire = &Wire) {
+  // temukan rincian dari perangkat I2C aktif
+  LOG_INF("I2C%d device scanning", pilihanI2C);
   for (byte address = 1; address < 127; address++) {
-    thisWire->beginTransmission(address);
-    // only report error if client device meant to be present
-    if (doTransmission(address, true, whichI2C, thisWire)) {
-      LOG_INF("I2C device %s present on I2C%d at address: 0x%02X", clientName[address], whichI2C, address);
-      whichI2C ? I2C1devices++ : I2C0devices++;
-      deviceStatus[address] = true;
+    iniWire->beginTransmission(address);
+    // hanya laporkan error jika perangkat klien yang dimaksudkan untuk hadir
+    if (doTransmission(address, true, pilihanI2C, iniWire)) {
+      LOG_INF("I2C device %s present on I2C%d at address: 0x%02X", namaKlien[address], pilihanI2C, address);
+      pilihanI2C ? I2C1devices++ : I2C0devices++;
+      statusDataPerangkatKeras[address] = true;
     }
   }
-  LOG_INF("I2C%d devices found: %d", whichI2C, whichI2C ? I2C1devices : I2C0devices);
+  LOG_INF("I2C%d devices found: %d", pilihanI2C, pilihanI2C ? I2C1devices : I2C0devices);
 }
 
-static bool getI2Cdata(uint8_t clientAddr, uint8_t controlByte, uint8_t numBytes, int whichI2C = 0, TwoWire *thisWire = &Wire) {
-  // send command to I2C client and receive response
-  // clientAddr is the I2C address
-  // controlByte is the control instruction
-  // numBytes is number of bytes to request
-  thisWire->beginTransmission(clientAddr);  // select which client to use
-  thisWire->write(controlByte);             // send device command
-  if (doTransmission(clientAddr, true, whichI2C, thisWire)) {
-    // get required number of bytes
-    thisWire->requestFrom(clientAddr, numBytes);
-    thisWire->readBytes(I2CDATA, numBytes);
-    return doTransmission(clientAddr, false, whichI2C, thisWire);
+static bool getI2Cdata(uint8_t alamatPerangkatKlien, uint8_t kendaliBitaTunggal, uint8_t jumlahBita, int pilihanI2C = 0, TwoWire *iniWire = &Wire) {
+  // kirim perintah ke klien I2C dan terima respon
+  // Alamat klien adalah alamat I2C
+  // kontrol Byte adalah instruksi kontrol
+  // jumlahBita adalah jumlah dari bytes untuk diminta
+  iniWire->beginTransmission(alamatPerangkatKlien);  // pilih klien mana yang akan digunakan
+  iniWire->write(kendaliBitaTunggal);             // kirim perintah perangkat
+  if (doTransmission(alamatPerangkatKlien, true, pilihanI2C, iniWire)) {
+    // get jumlah yang diperlukan dari byte
+    iniWire->requestFrom(alamatPerangkatKlien, jumlahBita);
+    iniWire->readBytes(I2CDATA, jumlahBita);
+    return doTransmission(alamatPerangkatKlien, false, pilihanI2C, iniWire);
   }
   return false;
 }
 
-static bool sendI2Cdata(int clientAddr, uint8_t controlByte, uint8_t numBytes, int whichI2C = 0, TwoWire *thisWire = &Wire) {
-  // send data to I2C device
-  // clientAddr is the I2C address
-  // controlByte is the control instruction
-  // numBytes is number of bytes to send
-  thisWire->beginTransmission(clientAddr);
-  if (controlByte) thisWire->write(controlByte);
-  for (int i=numBytes-1; i>=0; i--) thisWire->write(I2CDATA[i]);
-  return doTransmission(clientAddr, false, whichI2C, thisWire);
+static bool sendI2Cdata(int alamatPerangkatKlien, uint8_t kendaliBitaTunggal, uint8_t jumlahBita, int pilihanI2C = 0, TwoWire *iniWire = &Wire) {
+  // kirim data ke perangkat I2C
+  // Alamat klien adalah alamat I2C
+  // kontrol Byte adalah instruksi kontrol
+  // numBYtes adalah jumlah bytes yang akan dikirim
+  iniWire->beginTransmission(alamatPerangkatKlien);
+  if (kendaliBitaTunggal) iniWire->write(kendaliBitaTunggal);
+  for (int i=jumlahBita-1; i>=0; i--) iniWire->write(I2CDATA[i]);
+  return doTransmission(alamatPerangkatKlien, false, pilihanI2C, iniWire);
 }
 
-bool shareI2C(int sdaShare, int sclShare) {
-  // apply camera pin definitions if I2C0 to be shared with camera
-  /* needs arduino-esp32 core v3.3.0 or higher */
+bool shareI2C(int sdaBerbagi, int sclBerbagi) {
+  // menerapkan definisi pin kamera jika I2C0 untuk dibagikan dengan kamera
+  /* perlu arduino-esp32 core v3.3.0 atau lebih tinggi */
   if (I2C0sda < 0) { 
-    // I2C bus shared with another peripheral, eg camera
-    I2C0sda = sdaShare;
-    I2C0scl = sclShare;
-    isShared = true;
-    Wire.begin(sdaShare, sclShare); // Join I2C bus as master
+    // I2C bus berbagi dengan kamera periferal lain, eg
+    I2C0sda = sdaBerbagi;
+    I2C0scl = sclBerbagi;
+    apakahBersama = true;
+    Wire.begin(sdaBerbagi, sclBerbagi); // Bergabunglah dengan bus I2C sebagai master
     Wire.setClock(I2C0_CLOCK_HZ);
     LOG_INF("I2C bus shared with camera");
   }
-  return isShared;
+  return apakahBersama;
 }
 
 static bool setupI2C0() {
-  // start I2C0 port if not shared
+  // mulai port I2C0 jika tidak dibagi
   if (I2C0sda == I2C0scl) {
     LOG_WRN("I2C0 pins not defined: %d, %d", I2C0sda, I2C0scl);
     return false;
   }
-  if (!isShared) {
-    Wire.begin(I2C0sda, I2C0scl);  // Join I2C bus as master
-    Wire.setClock(I2C0_CLOCK_HZ);  // default 100kHz, max 400kHz
+  if (!apakahBersama) {
+    Wire.begin(I2C0sda, I2C0scl);  // Bergabunglah dengan bus I2C sebagai master
+    Wire.setClock(I2C0_CLOCK_HZ);  // baku 100kHz, maksimal 400kHza
   }
-  LOG_INF("%sI2C0 initialised at %ldkHz using pins SDA: %d, SCL: %d", isShared ? "Shared " : "", 
+  LOG_INF("%sI2C0 initialised at %ldkHz using pins SDA: %d, SCL: %d", apakahBersama ? "Shared " : "", 
       Wire.getClock() / 1000, I2C0sda, I2C0scl);
   I2C0devices = 0;
   scanI2C(0, &Wire);
@@ -145,18 +145,18 @@ static bool setupI2C0() {
 }
 
 static bool setupI2C1() {
-  // start I2C1 port if not EXP32C3
+  // mulai port I2C1 jika bukan EXP32C3
 #if defined(CONFIG_IDF_TARGET_ESP32C3)
   return false;
 #else
-  // start I2C1 if pins defined
+  // mulai I2C1 jika pin didefinisikan
   if (I2C1sda == I2C1scl) {
     LOG_WRN("I2C1 pins not defined: %d, %d", I2C1sda, I2C1scl);
     return false;
   }
-  // I2C1 pins defined
-  Wire1.begin(I2C1sda, I2C1scl);  // Join I2C bus as master
-  Wire1.setClock(I2C1_CLOCK_HZ);  // default 100kHz, max 400kHz
+  // Peniti I2C1 didefinisikan
+  Wire1.begin(I2C1sda, I2C1scl);  // Bergabunglah dengan bus I2C sebagai master
+  Wire1.setClock(I2C1_CLOCK_HZ);  // baku 100kHz, maksimal 400kHza
   LOG_INF("I2C1 initialised at %ldkHz using pins SDA: %d, SCL: %d", Wire.getClock() / 1000, I2C1sda, I2C1scl);
   I2C1devices = 0;
   scanI2C(1, &Wire1);
@@ -173,10 +173,10 @@ bool prepI2C() {
 }
 
 
-/***************************************** OLED Display *************************************/
+/***************************************** Tampilan OLED *************************************/
 
-#define SSD1306_BIaddr 0x3d // built in oled 
-#define SSD1306_Extaddr 0x3c // external oled (also address for OV5640
+#define SSD1306_BIaddr 0x3d // OLED bawaan
+#define SSD1306_Extaddr 0x3c // OLED eksternal, alamat juga dipakai OV5640
 #if USE_SSD1306
 
 #if __has_include("../libraries/ESP8266_and_ESP32_OLED_driver_for_SSD1306_displays/src/SSD1306Wire.h")
@@ -184,53 +184,53 @@ bool prepI2C() {
 
 SSD1306Wire oledBI(SSD1306_BIaddr);
 SSD1306Wire oledExt(SSD1306_Extaddr);
-SSD1306Wire* thisOled;
+SSD1306Wire* iniOled;
 
 static bool oledOK = false;
-bool flipOled = false; // true if oled pins oriented above display
+bool balikkanOled = false; // benar jika pin berorientasi di atas tampilan
 
-// OLED SSD1306 display 128*64
+// Tampilan OLED SSD1306 128*64
 void oledLine(const char* msg, int hpos, int vpos, int msgwidth, int fontsize) { 
-  // display text message on OLED SSD1306 display 
-  // to avoid flicker, only call periodically
-  // args: message string, horizontal pixel start, vertical pixel start, width to clear, font type
-  // clear original line
+  // tampilkan pesan teks di tampilan SSD1306 OLED 
+  // untuk menghindari berkedip-kedip, hanya panggilan secara berkala
+  // args: string pesan, awal piksel horizontal, awal vertikal pikler, lebar untuk membersihkan, jenis font
+  // bersihkan baris asli
   if (oledOK) {
-    thisOled->setTextAlignment(TEXT_ALIGN_LEFT);
-    thisOled->setColor(BLACK);
-    thisOled->fillRect(hpos, vpos, msgwidth, fontsize*5/4); // allow for tails on fonts
-    // display given text, fontsizes are 10, 16, 24, starting at horiz pixel hpos & vertical pixel vpos
-    thisOled->setFont(ArialMT_Plain_10);
-    if (fontsize == 16) thisOled->setFont(ArialMT_Plain_16);
-    if (fontsize == 24) thisOled->setFont(ArialMT_Plain_24);
-    thisOled->setColor(WHITE);
-    thisOled->drawString(hpos, vpos, msg);
+    iniOled->setTextAlignment(TEXT_ALIGN_LEFT);
+    iniOled->setColor(BLACK);
+    iniOled->fillRect(hpos, vpos, msgwidth, fontsize*5/4); // memungkinkan ekor pada fonta
+    // tampilkan teks yang diberikan, ukuran huruf 10, 16, 24, dimulai dari piksel horiz hpos & piklex vertikal vpos
+    iniOled->setFont(ArialMT_Plain_10);
+    if (fontsize == 16) iniOled->setFont(ArialMT_Plain_16);
+    if (fontsize == 24) iniOled->setFont(ArialMT_Plain_24);
+    iniOled->setColor(WHITE);
+    iniOled->drawString(hpos, vpos, msg);
   }
 }
 
 static void tellTale() { 
-  static bool ledState = false;
-  ledState = !ledState;
-  static const char* tellTaleStr[] = {"*", ""}; // shows that oled (& I2C) are running
-  oledLine(tellTaleStr[ledState],124,60,4,10); 
+  static bool ledKeadaan = false;
+  ledKeadaan = !ledKeadaan;
+  static const char* tellTaleTeks[] = {"*", ""}; // menunjukkan bahwa oled (& I2C) sedang berjalan
+  oledLine(tellTaleTeks[ledKeadaan],124,60,4,10); 
 }
 
 void oledDisplay() {
   if (oledOK) {
-    tellTale();   // oled telltale
-    thisOled->display();
+    tellTale();   // Burung hantu bertubi-tubi
+    iniOled->display();
   }
 }
 
 static bool setupOled() {
   if (!oledOK) {
     oledOK = true;
-    if (deviceStatus[SSD1306_BIaddr]) thisOled = &oledBI;
-    else if (deviceStatus[SSD1306_Extaddr]) thisOled = &oledExt;
+    if (statusDataPerangkatKeras[SSD1306_BIaddr]) iniOled = &oledBI;
+    else if (statusDataPerangkatKeras[SSD1306_Extaddr]) iniOled = &oledExt;
     else oledOK = false;
     if (oledOK) {
-      thisOled->end();
-      if (thisOled->init()) { if (flipOled) thisOled->flipScreenVertically(); }
+      iniOled->end();
+      if (iniOled->init()) { if (balikkanOled) iniOled->flipScreenVertically(); }
       else oledOK = false;
     }
     if (!oledOK) LOG_WRN("SSD1306 oled not available");
@@ -240,11 +240,11 @@ static bool setupOled() {
 
 void finalMsg(const char* finalTxt) {
   if (oledOK) {
-    // display message on persistent oled screen before esp32 goes to sleep
-    thisOled->resetDisplay();
+    // tampilkan pesan pada layar oled persisten sebelum esp32 tertidur
+    iniOled->resetDisplay();
     oledLine(finalTxt,0,0,128,16);
-    thisOled->display();
-    delay(2000); // keep tag displayed
+    iniOled->display();
+    delay(2000); // tampilkan tag
   }
 }
 
@@ -256,22 +256,22 @@ void finalMsg(const char* finalTxt) {
 
 /*********************** PCF8591 ************************/
 
-#define PCF8591addr 0x48 // PCF8591 ADC
+#define PCF8591addr 0x48 // ADC PCF8591
 
-byte* getPCF8591() { // analog channels
+byte* getPCF8591() { // kanal analog
 /*   
-   YL-40 module
-   return the 4 ADC channel 8 bit values, using auto increment control instruction
-   PC8591 commands:
+   Modul YL-40
+   kembalikan 4 ADC channel 8 bit nilai, menggunakan instruksi kontrol peningkatan otomatis
+   Perintah PC8591:
    bits 0-1: channel 0 (00) -> 3 (11)
    bit 3: autoincrement
-   bits 4-5: input programming, separate inputs (00), etc
-   bit 6: analog out enable
+   bit 4-5: input pemrograman, input terpisah (00), dll
+   bit 6: analog diluar aktif
   */
   static byte PCF8591[4] = {0}; 
-  if (deviceStatus[PCF8591addr]) {
+  if (statusDataPerangkatKeras[PCF8591addr]) {
     if (getI2Cdata(PCF8591addr, 0x44, 5)) {
-      // need to read 5 bytes, but ignore first as it is previous 0 channel
+      // perlu membaca 5 byte, tetapi abaikan pertama karena ini adalah kanal 0 sebelumnya
       // order high -> low channels 3 2 1 0
       for (int i = 0; i < 4; i++) PCF8591[i] = smoothAnalog(I2CDATA[i + 1]);
     } 
@@ -281,8 +281,8 @@ byte* getPCF8591() { // analog channels
 
 /******************************* BMP280 / BME280 ******************************/
 
-#define BMx280_Def 0x76 // BMX280 default address
-#define BMx280_Alt 0x77 // BMX280 alternative address
+#define BMx280_Def 0x76 // Alamat bawaan BMX280
+#define BMx280_Alt 0x77 // Alamat alternatif BMX280
 static bool BMx280ok = false;
 
 #if USE_BMx280
@@ -290,14 +290,14 @@ static bool BMx280ok = false;
 
 #define BME_ID 0x60
 #define BMP_ID 0x58
-#define STD_PRESSURE 1013.25f // reference pressure in mB/hPa at sea level
+#define STD_PRESSURE 1013.25f // Tekanan acuan permukaan laut dalam mB atau hPa
 #define DEGREE_SYMBOL "\xC2\xB0"
 
 #if __has_include("../libraries/SparkFun_BME280/src/SparkFunBME280.h")
 #include <SparkFunBME280.h>
 
 static float BMx280[4] = {0};
-static bool isBME = false;
+static bool apakahBME = false;
 static float pressureMSL = STD_PRESSURE;
 BME280 bmp;
 
@@ -305,69 +305,69 @@ BME280 bmp;
 #define EXT_MSL_PATH "/v1/forecast?latitude=%0.6f&longitude=%0.6f&current=pressure_msl"
 
 static float getSeaLevelPressure() {
-  // Get Mean Sea Level pressure for given location
+  // Dapatkan Tekanan Tingkat Laut yang Mean untuk lokasi yang diberikan
   NetworkClient hclient;
-  char jsonVal[FILE_NAME_LEN] = "";
+  char nilaiSingkatJson[FILE_NAME_LEN] = "";
   if (remoteServerConnect(hclient, EXT_MSL_HOST, HTTP_PORT, GETEXTMSL)) {
     HTTPClient http;
-    int httpCode = HTTP_CODE_NOT_FOUND;
-    char extMslPath[100];
-    sprintf(extMslPath, EXT_MSL_PATH, latLon[0], latLon[1]);
-    if (http.begin(hclient, EXT_MSL_HOST, HTTP_PORT, extMslPath)) {
-      httpCode = http.GET();
-      if (httpCode == HTTP_CODE_OK) {
+    int httpKode = HTTP_CODE_NOT_FOUND;
+    char luarMslJalur[100];
+    sprintf(luarMslJalur, EXT_MSL_PATH, latLon[0], latLon[1]);
+    if (http.begin(hclient, EXT_MSL_HOST, HTTP_PORT, luarMslJalur)) {
+      httpKode = http.GET();
+      if (httpKode == HTTP_CODE_OK) {
         String payload = http.getString();
-        if (!getJsonValue(payload.c_str(), "pressure_msl", jsonVal, nullptr, 2)) LOG_WRN("'pressure_msl' field not present");
-      } else LOG_WRN("MSL pressure request failed, error: %s", http.errorToString(httpCode).c_str());    
+        if (!getJsonValue(payload.c_str(), "pressure_msl", nilaiSingkatJson, nullptr, 2)) LOG_WRN("'pressure_msl' field not present");
+      } else LOG_WRN("MSL pressure request failed, error: %s", http.errorToString(httpKode).c_str());    
       http.end();
     }
     remoteServerClose(hclient);
   }
-  return jsonVal[0] ? atof(jsonVal) : STD_PRESSURE; // in hPa / mbars
+  return nilaiSingkatJson[0] ? atof(nilaiSingkatJson) : STD_PRESSURE; // Dalam hPa atau bar
 }
 
 static bool setupBMx() {
-  // setup BMx280 if available
+  // setup BMx280 jika tersedia
   if (!BMx280ok) {
     BMx280ok = true;
-    int bmpAddr = 0;
-    if (deviceStatus[BMx280_Def]) bmpAddr = BMx280_Def;
-    else if (deviceStatus[BMx280_Alt]) bmpAddr = BMx280_Alt;
+    int bmpAlamatPerangkat = 0;
+    if (statusDataPerangkatKeras[BMx280_Def]) bmpAlamatPerangkat = BMx280_Def;
+    else if (statusDataPerangkatKeras[BMx280_Alt]) bmpAlamatPerangkat = BMx280_Alt;
     else BMx280ok = false;
     if (BMx280ok) {
-      bmp.setI2CAddress(bmpAddr);
+      bmp.setI2CAddress(bmpAlamatPerangkat);
       BMx280ok = bmp.beginI2C(Wire);
       if (BMx280ok) {
-        uint8_t chipID = bmp.begin();  // frig to get chip id
-        if (chipID == BME_ID) isBME = true;
+        uint8_t chipID = bmp.begin();  // frig untuk mendapatkan mengidentifikasi chip
+        if (chipID == BME_ID) apakahBME = true;
         else if (chipID != BMP_ID) BMx280ok = false;
         if (BMx280ok) {
-          // apply settings
-          bmp.setFilter(1);              // 0 to 4 is valid. Increase if more prop wash reduction needed
+          // pengaturan yang berlaku
+          bmp.setFilter(1);              // 0 sampai 4 valid. Naikkan jika perlu pengurangan cuci prop
           bmp.setStandbyTime(0);         // 0.5ms
-          bmp.setTempOverSample(1);      // 0 to 16 are valid. 0 disables temp sensing.
-          bmp.setPressureOverSample(4);  // 0 to 16 are valid. 0 disables pressure sensing.
-          if (isBME) bmp.setHumidityOverSample(1);
-          bmp.setMode(MODE_NORMAL);  //MODE_SLEEP, MODE_FORCED, MODE_NORMAL is valid.
+          bmp.setTempOverSample(1);      // 0 sampai 16 valid. 0 menonaktifkan penginderaan suhu.
+          bmp.setPressureOverSample(4);  // 0 sampai 16 valid. 0 menonaktifkan penginderaan tekanan.
+          if (apakahBME) bmp.setHumidityOverSample(1);
+          bmp.setMode(MODE_NORMAL);  //MODE_SLEEP, MODEFORCED, MIDE_NORMAL valid.
           pressureMSL = getSeaLevelPressure();
           bmp.setReferencePressure(pressureMSL * 100.0);
           LOG_INF("BM%c280 settings complete, local MSL pressure %0.1fhPa @ Lat %0.6f / Lon %0.6f",
-                        isBME ? 'E' : 'P', pressureMSL, latLon[0], latLon[1]);
+                        apakahBME ? 'E' : 'P', pressureMSL, latLon[0], latLon[1]);
         } else LOG_WRN("Unknown BMx280 chip id 0x%02X", chipID);
       }
     }
-    if (!BMx280ok) LOG_WRN("BM%c280 not available - check wiring", isBME ? 'E' : 'P');
+    if (!BMx280ok) LOG_WRN("BM%c280 not available - check wiring", apakahBME ? 'E' : 'P');
   }
   return BMx280ok;
 }
 
 float* updateBMx280() {
-  // get and store pressure, temperature, altitude, humidity
+  // mendapatkan dan tekanan toko, suhu, ketinggian, kelembaban
   if (BMx280ok) {
     BMx280[0] = bmp.readTempC();                     // celsius
     BMx280[1] = bmp.readFloatPressure() / 100.0f;     // hPa / mb
-    BMx280[2] = bmp.readFloatAltitudeMeters();       // altitude in meters
-    if (isBME) BMx280[3] = bmp.readFloatHumidity();  // % relative humidity
+    BMx280[2] = bmp.readFloatAltitudeMeters();       // ketinggian dalam meter
+    if (apakahBME) BMx280[3] = bmp.readFloatHumidity();  // % Kelembaban relatif
   }
   return BMx280;
 }
@@ -377,7 +377,7 @@ float* getBMx280() {
 }
 
 bool identifyBMx() {
-  return isBME;
+  return apakahBME;
 }
 
 #else
@@ -389,15 +389,15 @@ bool identifyBMx() {
 
 /**************************** MPU6050 / MPU9250 ******************************/
 
-#define MPUxxxx_HIGH 0x69 // MPU6050 / MPU9250 I2C address if AD0 pulled high
-#define MPUxxxx_LOW 0x68  // MPU6050 / MPU9250 I2C address if AD0 grounded
+#define MPUxxxx_HIGH 0x69 // Alamat I2C MPU6050 atau MPU9250 saat AD0 tinggi
+#define MPUxxxx_LOW 0x68  // Alamat I2C MPU6050 atau MPU9250 saat AD0 terhubung ke ground
 static bool MPU9250ok = false;
 static bool MPU6050ok = false;
 
 #if USE_MPU
 #define IS_POLLABLE
 
-// MPU model identifiers
+// Identifier model MPU
 #define MPU9250_ID 0x71
 #define MPU9255_ID 0x73
 #define MPU6500_ID 0x70
@@ -406,7 +406,7 @@ static bool MPU6050ok = false;
 
 static float mpuData[11] = {0};
 static char mpuModel[10] = "Unknown";
-static bool haveMag = false;
+static bool punyaMag = false;
 static uint8_t MPUaddr;
 
 /********************************* MPU9250 ********************************/
@@ -414,13 +414,13 @@ static uint8_t MPUaddr;
 /*
 MPU9250 on GY-91
 VIN: Voltage Supply Pin for > 3V3, if not used can be connected to pull high SDO/SAO or CSB
-3V3: 3.3v Regulator output / or 3V3 input
+3V3: 3.3v Keluaran Regulator / atau 3V 3 masukan
 GND: 0V Power Supply
-SCL: I2C Clock 
-SDA: I2C Data 
-SDO/SAO: I2C Address selection MPU9250, pull high for Alt addr
+SCL: Jam I2C 
+SDA: Data I2C 
+SDO/SAO: I2C Pilihan Alamat MPU9250, tarik tinggi untuk addr Alt
 NCS: n/a
-CSB: I2C Address selection BMP280, pull high for Alt addr
+CSB: I2C Pilihan Alamat BMP280, tarik tinggi untuk alt addr
 */
 
 #if __has_include("../libraries/MPU9250_WE/src/MPU9250_WE.h")
@@ -435,50 +435,50 @@ MPU9250_WE mpuHi_1 = MPU9250_WE(&Wire1, MPUxxxx_HIGH);
 #endif
 MPU9250_WE *mpu;
 
-// accel axis orientation on GY-91:
-// - X : short side (pitch)
-// - Y : long side (roll)
-// - Z : up (yaw from true N)
-// Note internal AK8963 magnetometer is at address 0x0C
-#define LOCAL_MAG_DECLINATION 0.0f // can manually set instead of web update
+// Orientasi sumbu accel di GY-91:
+// - X: sisi pendek (pitch)
+// - Y: sisi panjang (roll)
+// Sumbu Z ke atas, sudut arah terhadap utara sejati
+// Catatan internal AK8963 magnetometer berada di alamat 0x0C
+#define LOCAL_MAG_DECLINATION 0.0f // Dapat diatur manual tanpa pembaruan web
 #define EXT_MAG_HOST "geomag.bgs.ac.uk"
 #define EXT_MAG_PATH "/web_service/GMModels/wmm/2025/?latitude=%0.6f&longitude=%0.6f&format=json"
 static float magDecl = LOCAL_MAG_DECLINATION;
 
 static float getMagneticDeclination() {
-  // Get Magnetic Declination for given location to magnetic compass correct for True North
+  // Dapatkan Dobrak Magnetik untuk lokasi diberikan untuk kompas magnetik benar untuk True North
   NetworkClient hclient;
-  char jsonVal[FILE_NAME_LEN] = "";
-  float sign = 1.0f;
-  float angle = 0.0f;
+  char nilaiSingkatJson[FILE_NAME_LEN] = "";
+  float tandaNilai = 1.0f;
+  float sudut = 0.0f;
   if (remoteServerConnect(hclient, EXT_MAG_HOST, HTTP_PORT, GETEXTMAG)) {
     HTTPClient http;
-    int httpCode = HTTP_CODE_NOT_FOUND;
-    char extMagPath[100];
-    sprintf(extMagPath, EXT_MAG_PATH, latLon[0], latLon[1]);
-    if (http.begin(hclient, EXT_MAG_HOST, HTTP_PORT, extMagPath)) {
-      httpCode = http.GET();
-      if (httpCode == HTTP_CODE_OK) {
+    int httpKode = HTTP_CODE_NOT_FOUND;
+    char luarMagJalur[100];
+    sprintf(luarMagJalur, EXT_MAG_PATH, latLon[0], latLon[1]);
+    if (http.begin(hclient, EXT_MAG_HOST, HTTP_PORT, luarMagJalur)) {
+      httpKode = http.GET();
+      if (httpKode == HTTP_CODE_OK) {
         String payload = http.getString();
-        if (getJsonValue(payload.c_str(), "declination", jsonVal, "value")) {
-          angle = atof(jsonVal);
-          if (getJsonValue(payload.c_str(), "declination", jsonVal, "units")) {
-            if (strstr(jsonVal, "west")) sign = -1.0f;
+        if (getJsonValue(payload.c_str(), "declination", nilaiSingkatJson, "value")) {
+          sudut = atof(nilaiSingkatJson);
+          if (getJsonValue(payload.c_str(), "declination", nilaiSingkatJson, "units")) {
+            if (strstr(nilaiSingkatJson, "west")) tandaNilai = -1.0f;
           }
         } else LOG_WRN("'declination' field not present");
-      } else LOG_WRN("Magnetic declination request failed, error: %s", http.errorToString(httpCode).c_str());    
+      } else LOG_WRN("Magnetic declination request failed, error: %s", http.errorToString(httpKode).c_str());    
       http.end();
     }
     remoteServerClose(hclient);
   }
-  return jsonVal[0] ? sign * angle : LOCAL_MAG_DECLINATION; // in degrees
+  return nilaiSingkatJson[0] ? tandaNilai * sudut : LOCAL_MAG_DECLINATION; // dalam derajat
 }
 
-static float m00, m01, m10, m11;   // vehicle x = m00*sx + m01*sy, vehicle y = m10*sx + m11*sy
+static float m00, m01, m10, m11;   // kendaraan x = m00*sx + m01*sy, kendaraan y = m10*s x m11*sy
 
 #ifdef GY91_ORIENTATION
 void setGY91orientation() {
-  // direction Gy-91 MPU9250 X axis is facing relative to host forward motion
+  // Arah ke arah GY-91 MPU9250 X sumbu menghadap relatif untuk host gerak maju
   switch (GY91_ORIENTATION) {
     case 0: m00 = 1; m01 = 0; m10 = 0; m11 = 1; break; // forward 
     case 1: m00 = 0; m01 = -1; m10 = 1; m11 = 0; break; // right
@@ -489,7 +489,7 @@ void setGY91orientation() {
 #endif
 
 static inline float fastAtan2(float y, float x) {   
-  // error under 0.1 deg
+  // error dibawah 0.1 derajat
   float ax = fabsf(x), ay = fabsf(y);
   float mx = fmaxf(ax, ay), mn = fminf(ax, ay);
   if (mx == 0.0f) return 0.0f;
@@ -501,7 +501,7 @@ static inline float fastAtan2(float y, float x) {
 }
 
 float* updateMPU9250data() {
-  // get data from MPU9250 and return as array
+  // mendapatkan data dari MPU9250 dan kembali sebagai array
   if (MPU9250ok) {
     xyzFloat s = mpu->getGValues();
     xyzFloat sg = mpu->getGyrValues();
@@ -526,9 +526,9 @@ float* updateMPU9250data() {
     mpuData[10] = sqrtf(yz2 + ax*ax); // resultantG(a);
 #if !INCLUDE_DRONE
     xyzFloat m = mpu->getMagValues();
-    // Assumes X = East, Y = North, Z = vertical and device level (not tilted)
+    // Asumsikan X = Timur, Y = Utara, Z = tingkat vertikal dan perangkat (tidak miring)
     const float degrees = atan2(m.x, m.y) * 180 / PI;
-    mpuData[2] = magDecl + fmod(fmod(degrees, 360.0f) + 360.0f, 360.0f); // compass north
+    mpuData[2] = magDecl + fmod(fmod(degrees, 360.0f) + 360.0f, 360.0f); // kompas utara
 #endif
   }
   return mpuData;
@@ -541,23 +541,23 @@ static bool setupMPU9250(int whichI2c = 0) {
     else mpu = (MPUaddr) == MPUxxxx_HIGH ? &mpuHi_1 : &mpuLo_1; // I2C1
 #endif
     if (mpu->init()) {
-      delay(1000);  // calibration period - drone needs to be level and still
+      delay(1000);  // Periode kalibrasi - drone harus berada di tingkat dan masih
       mpu->autoOffsets();
       mpu->enableGyrDLPF();
       mpu->setGyrDLPF(MPU9250_DLPF_2);           // 92Hz filter bandwidth
-      mpu->setGyrRange(MPU9250_GYRO_RANGE_500);  // 500 deg/sec
+      mpu->setGyrRange(MPU9250_GYRO_RANGE_500);  // 500 deg/detik
       mpu->enableAccDLPF(true);
       mpu->setAccDLPF(MPU9250_DLPF_4);         // 20Hz filter bandwidth
-      mpu->setAccRange(MPU9250_ACC_RANGE_4G);  // low speed drone
-      mpu->setSampleRateDivider(4);            // 250Hz output rate
+      mpu->setAccRange(MPU9250_ACC_RANGE_4G);  // dengung kecepatan rendah
+      mpu->setSampleRateDivider(4);            // Tingkat keluaran 250Hz
 #if !INCLUDE_DRONE
-      // prep magnetometer
+      // persiapan magnetometer
       magDecl = getMagneticDeclination();
       if (mpu->initMagnetometer()) {
-        mpu->setMagOpMode(AK8963_CONT_MODE_8HZ);  // continuous at 8Hz
+        mpu->setMagOpMode(AK8963_CONT_MODE_8HZ);  // terus menerus di 8Hz
 
         LOG_INF("MPU magnetometer calibrated, local magnetic declination %0.3f° @ Lat %0.6f / Lon %0.6f", magDecl, latLon[0], latLon[1]);
-      } else haveMag = false;
+      } else punyaMag = false;
 #endif
       MPU9250ok = true;
       LOG_INF("%s calibrated and settings applied", mpuModel);
@@ -571,97 +571,97 @@ static bool setupMPU9250(int whichI2c = 0) {
 #endif // __has_include
 
 #ifndef USE_MPU9250
-static bool setupMPU9250(int whichI2C) {return false;} // dummy
+static bool setupMPU9250(int pilihanI2C) {return false;} // dummy
 #endif
 
 /********************************* MPU6050 ********************************/
 
-// For simple use as a motion sensor or tilt angle the MPU6050 accelerometer can be used without a library
-// MPU6050 definitions - not gyroscope
-#define SENS_2G (32768.0/2.0) // divider for 2G sensitivity reading
-#define ACCEL_BYTES 6 // 2 bytes per axis
+// Untuk penggunaan sederhana sebagai sensor gerak atau sudut miring MPU6050 akselerometer dapat digunakan tanpa pustaka
+// Definisi MPU6050 - bukan giroskop
+#define SENS_2G (32768.0/2.0) // Pembagi sensitivitas 2G
+#define ACCEL_BYTES 6 // Dua bita per sumbu
 #define CONFIG 0x1A
 #define ACCEL_CONFIG 0x1C
 #define ACCEL_XOUT_H 0x3B
 #define PWR_MGMT_1 0x6B
 
-bool sleepMPU6050(bool doSleep) {
-  // power down or wake up MPU6050 
-  I2CDATA[0] = doSleep ? 0x40 : 0x01;
-  // PWR_MGMT_1 register set to sleep
+bool sleepMPU6050(bool jalankanTidur) {
+  // matikan atau bangunkan MPU6050 
+  I2CDATA[0] = jalankanTidur ? 0x40 : 0x01;
+  // Atur register PWR_MGMT_1 ke mode tidur
   return sendI2Cdata(MPUaddr, PWR_MGMT_1, 1);
 }
 
 static bool setupMPU6050() {
   if (!MPU6050ok) {
-    // set full range
+    // Gunakan rentang penuh
     I2CDATA[0] = 0x00; 
     MPU6050ok = sendI2Cdata(MPUaddr, CONFIG, 1);
-    // wakeup the sensor 
+    // membangunkan sensor 
     if (MPU6050ok) MPU6050ok = sleepMPU6050(false);
   } 
   return MPU6050ok;
 }
 
 static void updateMPU6050data() {
-  // get data from MPU6050 and store in array
+  // mendapatkan data dari MPU6050 dan menyimpan dalam array
   if (MPU6050ok) {
     if (getI2Cdata(MPUaddr, ACCEL_XOUT_H, ACCEL_BYTES+2)) { 
-      // read 3 axis accelerometer & temperature
+      // baca 3 sumbu akselerometer & suhu
       int16_t raw[4]; // X, Y, Z, Temp
       float axes[4];
       for (int i=0; i<4; i++) raw[i] = I2CDATA[i*2] << 8 | I2CDATA[(i*2)+1]; 
-      // each axis G force value, straight down is 1.0 if stationary
+      // setiap nilai kekuatan G sumbu, lurus ke bawah adalah 1.0 jika stasioner
       for (int i=0; i<3; i++) axes[i] = (float)raw[i] / SENS_2G;
-      // determine gravity from all 3 axes (no linear velocity)
+      // menentukan gravitasi dari semua 3 sumbu (tidak ada kecepatan linear)
       float gXYZ = sqrt(pow(axes[0],2)+pow(axes[1],2)+pow(axes[2],2));
       LOG_VRB("gXYZ should be close to 1, is: %0.2f", gXYZ);
-      // pitch in degrees - X axis
-      float ratio = axes[0] / gXYZ;
-      mpuData[0] = (float)((ratio < 0.5) ? 90-fabsf(asin(ratio)*RAD_TO_DEG) : fabsf(acos(ratio)*RAD_TO_DEG));
-      // roll in degrees - Y axis 
-      ratio = axes[1] / gXYZ;
-      mpuData[1] = (float)((ratio < 0.5) ? 90-fabsf(asin(ratio)*RAD_TO_DEG) : fabsf(acos(ratio)*RAD_TO_DEG));
-      // yaw in degrees - Z axis (inaccurate as gravity is constant)
-      ratio = axes[2] / gXYZ;
-      mpuData[2] = (float)((ratio < 0.5) ? 90-fabsf(asin(ratio)*RAD_TO_DEG) : fabsf(acos(ratio)*RAD_TO_DEG));
-      // temperature in degrees celsius
+      // pitch dalam derajat - sumbu X
+      float rasio = axes[0] / gXYZ;
+      mpuData[0] = (float)((rasio < 0.5) ? 90-fabsf(asin(rasio)*RAD_TO_DEG) : fabsf(acos(rasio)*RAD_TO_DEG));
+      // roll dalam derajat - sumbu Y 
+      rasio = axes[1] / gXYZ;
+      mpuData[1] = (float)((rasio < 0.5) ? 90-fabsf(asin(rasio)*RAD_TO_DEG) : fabsf(acos(rasio)*RAD_TO_DEG));
+      // yaw dalam derajat - sumbu Z (tidak akurat sebagai gravitasi adalah konstan)
+      rasio = axes[2] / gXYZ;
+      mpuData[2] = (float)((rasio < 0.5) ? 90-fabsf(asin(rasio)*RAD_TO_DEG) : fabsf(acos(rasio)*RAD_TO_DEG));
+      // temperatur dalam derajat celsius
       mpuData[3] = ((float)raw[3] / 340.0) + 36.53; 
     }
   }
 }
 
-/********************************* MPU common ********************************/
+/********************************* MPU umum ********************************/
 
-static bool setupMPU(int whichI2C = 0) {
-  // identify MPU model
+static bool setupMPU(int pilihanI2C = 0) {
+  // identifikasi model MPU
   bool MPUok = true;
-  if (deviceStatus[MPUxxxx_HIGH]) MPUaddr = MPUxxxx_HIGH;
-  else if (deviceStatus[MPUxxxx_LOW]) MPUaddr = MPUxxxx_LOW;
+  if (statusDataPerangkatKeras[MPUxxxx_HIGH]) MPUaddr = MPUxxxx_HIGH;
+  else if (statusDataPerangkatKeras[MPUxxxx_LOW]) MPUaddr = MPUxxxx_LOW;
   else MPUok = false;
   if (MPUok) {
-    if (whichI2C == 0) MPUok = getI2Cdata(MPUaddr, WHOAMI_REG, 1);
+    if (pilihanI2C == 0) MPUok = getI2Cdata(MPUaddr, WHOAMI_REG, 1);
 #if !defined(CONFIG_IDF_TARGET_ESP32C3)
-    if (whichI2C == 0) MPUok = getI2Cdata(MPUaddr, WHOAMI_REG, 1, 1, &Wire1);
+    if (pilihanI2C == 0) MPUok = getI2Cdata(MPUaddr, WHOAMI_REG, 1, 1, &Wire1);
 #endif
     if (MPUok) {
-      // determine IMU model using whoami register
+      // menentukan model IMU menggunakan register whoami
       byte iData = I2CDATA[0];
       if (iData == MPU6050_ID) strcpy(mpuModel, "MPU6050");
       if (iData == MPU6500_ID) strcpy(mpuModel, "MPU6520");
       if (iData == MPU9250_ID) {
         strcpy(mpuModel, "MPU9250");
-        haveMag = true;
+        punyaMag = true;
       }
       if (iData == MPU9255_ID) {
         strcpy(mpuModel, "MPU9255");
-        haveMag = true;
+        punyaMag = true;
       }
     }
-    MPUok = haveMag ? setupMPU9250(whichI2C) : setupMPU6050();
+    MPUok = punyaMag ? setupMPU9250(pilihanI2C) : setupMPU6050();
     if (MPUok) LOG_INF("%s available", mpuModel);
     else LOG_WRN("%s not available", mpuModel);
-  } else LOG_WRN("MPU not found on I2C%d - check wiring", whichI2C);
+  } else LOG_WRN("MPU not found on I2C%d - check wiring", pilihanI2C);
   return MPUok;
 }
 
@@ -671,7 +671,7 @@ float* getMPUdata() {
 
 bool identifyMPU(char* _mpuModel) {
   strcpy(_mpuModel, mpuModel);
-  return haveMag;
+  return punyaMag;
 }
 
 #endif // USE_MPU
@@ -688,31 +688,31 @@ bool identifyMPU(char* _mpuModel) {
 SFEVL53L1X tof[2];
 static bool tofOK[2] = {false, false};
 
-static bool setupTOF(uint8_t whichI2C = 0) {
-  if (deviceStatus[TOF_ADDR]) {
-    if (whichI2C == 0) tofOK[0] = tof[0].begin(Wire);
+static bool setupTOF(uint8_t pilihanI2C = 0) {
+  if (statusDataPerangkatKeras[TOF_ADDR]) {
+    if (pilihanI2C == 0) tofOK[0] = tof[0].begin(Wire);
     else tofOK[1] = tof[1].begin(Wire1);
-    tofOK[whichI2C] = !tofOK[whichI2C]; // as return of 0 is good
-    if (tofOK[whichI2C]) {
-      tof[whichI2C].setDistanceModeLong();
-      tof[whichI2C].setTimingBudgetInMs(33);        // ~33 ms per measurement
-      tof[whichI2C].setIntermeasurementPeriod(33);  // must be >= timing budget
-      tof[whichI2C].startRanging();                 // begin continuous ranging
+    tofOK[pilihanI2C] = !tofOK[pilihanI2C]; // sebagai imbalan 0 baik
+    if (tofOK[pilihanI2C]) {
+      tof[pilihanI2C].setDistanceModeLong();
+      tof[pilihanI2C].setTimingBudgetInMs(33);        // ~33 ms per pengukuran
+      tof[pilihanI2C].setIntermeasurementPeriod(33);  // Minimal sebesar alokasi waktu pengukuran
+      tof[pilihanI2C].startRanging();                 // mulai rangsang terus-menerus
     }
   }
-  if (!tofOK[whichI2C]) LOG_WRN("VL53L1X on I2C%d not found - check wiring", whichI2C);
-  return tofOK[whichI2C];
+  if (!tofOK[pilihanI2C]) LOG_WRN("VL53L1X on I2C%d not found - check wiring", pilihanI2C);
+  return tofOK[pilihanI2C];
 }
 
-uint16_t getTofData(uint8_t whichI2C) {
-  static uint16_t rangeMm = 0;
-  if (tofOK[whichI2C]) {
-    if (tof[whichI2C].checkForDataReady()) {
-      rangeMm = tof[whichI2C].getDistance();
-      tof[whichI2C].clearInterrupt(); // required after each read to trigger the next measurement
+uint16_t getTofData(uint8_t pilihanI2C) {
+  static uint16_t rentangMm = 0;
+  if (tofOK[pilihanI2C]) {
+    if (tof[pilihanI2C].checkForDataReady()) {
+      rentangMm = tof[pilihanI2C].getDistance();
+      tof[pilihanI2C].clearInterrupt(); // diperlukan setelah setiap membaca untuk memicu pengukuran berikutnya
     }
-  } else rangeMm = 0; // flags as not available
-  return rangeMm; // previous reading used if new one not received
+  } else rentangMm = 0; // tanda tidak tersedia
+  return rentangMm; // pembacaan sebelumnya digunakan bila yang baru tidak diterima
 }
 
 #else
@@ -724,7 +724,7 @@ uint16_t getTofData(uint8_t whichI2C) {
 
 /********************************* DS3231 RTC ************************************/
 
-#define DS3231_RTC 0x68 // real time clock (address may conflict with MPU6050)
+#define DS3231_RTC 0x68 // Jam waktu nyata, alamat dapat bertabrakan dengan MPU6050
 #if USE_DS3231
 #include "driver/rtc_io.h"
 #if __has_include("../libraries/Rtc_by_Makuna/src/RtcDS3231.h")
@@ -742,18 +742,18 @@ static bool setupRTC() {
   // CONNECTIONS:
   // DS3231 SDA --> SDA
   // DS3231 SCL --> SCL
-  // DS3231 VCC --> 3.3v or 5v
+  // VCC DS3231 ke 3,3 V atau 5 V
   // DS3231 GND --> GND
   // DS3231 SQW --> Alarm Interrupt Pin - needs pullup
 
-  // set the interrupt pin to input mode with pullup
-  static int SQWpin = -1; // needs to be config item
+  // Atur pin interupsi sebagai masukan dengan resistor penarik ke atas
+  static int SQWpin = -1; // perlu item konfigurasi
   if (!DS3231ok) {
-    if (deviceStatus[DS3231_RTC]) {
+    if (statusDataPerangkatKeras[DS3231_RTC]) {
       pinMode(SQWpin, INPUT_PULLUP);
 
       Rtc.Begin();
-      RtcDateTime compiled = RtcDateTime(__DATE__, __TIME__); // compilation time
+      RtcDateTime compiled = RtcDateTime(__DATE__, __TIME__); // waktu kompilasi
       if (!Rtc.IsDateTimeValid()) {
         LOG_WRN("RTC lost confidence in the DateTime");
         Rtc.SetDateTime(compiled);
@@ -764,16 +764,16 @@ static bool setupRTC() {
         Rtc.SetIsRunning(true);
       }
 
-      RtcDateTime now = Rtc.GetDateTime();
-      if (now < compiled) {
+      RtcDateTime sekarang = Rtc.GetDateTime();
+      if (sekarang < compiled) {
         LOG_WRN("RTC is older than compile time, updating DateTime");
         Rtc.SetDateTime(compiled);
       }
       
       Rtc.Enable32kHzPin(false);
-      Rtc.SetSquareWavePin(DS3231SquareWavePin_ModeAlarmBoth); // set to be alarm output
-      Rtc.LatchAlarmsTriggeredFlags();  // throw away any old alarm state
-      // setup alarm interrupt 
+      Rtc.SetSquareWavePin(DS3231SquareWavePin_ModeAlarmBoth); // Atur sebagai keluaran alarm
+      Rtc.LatchAlarmsTriggeredFlags();  // membuang keadaan alarm lama
+      // mengganggu pengaturan alarm 
       attachInterrupt(digitalPinToInterrupt(SQWpin), RTCalarmISR, FALLING);
       
       DS3231ok = true;
@@ -783,49 +783,49 @@ static bool setupRTC() {
   return DS3231ok;
 }
 
-int cycleRange(int currVal, int minVal, int maxVal) {
-  // cycle round values
-  if (currVal < minVal) return maxVal;
-  if (currVal > maxVal) return minVal;
-  return currVal;
+int cycleRange(int nilaiSingkatKini, int nilaiSingkatMinimum, int nilaiSingkatMaksimum) {
+  // nilai putaran siklus
+  if (nilaiSingkatKini < nilaiSingkatMinimum) return nilaiSingkatMaksimum;
+  if (nilaiSingkatKini > nilaiSingkatMaksimum) return nilaiSingkatMinimum;
+  return nilaiSingkatKini;
 }
 
-void setRTCintervalAlarm(int alarmHour, int alarmMin) {
-  // Alarm 1 can be once per second, or at given time - seconds accuracy
-  // Used here for repeated interval time (hours & minutes of interval) - so set multiple times
-  // occurs on 30 secs mark to avoid clash with setRTCrolloverAlarm()
-  // args are hours and mins to occur after current time
+void setRTCintervalAlarm(int jamAlarm, int minimumAlarm) {
+  // Alarm 1 dapat sekali per detik, atau pada waktu tertentu - detik akurasi
+  // Digunakan di sini untuk mengulangi waktu jeda (jam & menit jeda) - jadi atur beberapa kali
+  // Jalankan pada detik ke-30 agar tidak bertabrakan dengan setRTCrolloverAlarm()
+  // args adalah jam dan mins terjadi setelah waktu saat ini
   if (DS3231ok) {
-    int totalMins = Rtc.GetDateTime().Minute() + alarmMin;
-    int nextMin   = totalMins % 60;
-    int nextHour  = cycleRange(Rtc.GetDateTime().Hour() + alarmHour + totalMins / 60, 0, 23);
-    DS3231AlarmOne alarm1(0, nextHour, nextMin, 30, DS3231AlarmOneControl_HoursMinutesSecondsMatch);
+    int menitTotal = Rtc.GetDateTime().Minute() + minimumAlarm;
+    int berikutMinimum   = menitTotal % 60;
+    int berikutJam  = cycleRange(Rtc.GetDateTime().Hour() + jamAlarm + menitTotal / 60, 0, 23);
+    DS3231AlarmOne alarm1(0, berikutJam, berikutMinimum, 30, DS3231AlarmOneControl_HoursMinutesSecondsMatch);
     Rtc.SetAlarmOne(alarm1);
   }
 }
 
-void setRTCspecificAlarm(int alarmHour, int alarmMin) {
-  // Alarm 1 can be once per second, or at given time - seconds accuracy
-  // Used here for specific time (hours & minutes of day) - so can be set multiple times
-  // occurs on 30 secs mark to avoid clash with setRTCrolloverAlarm()
-  // args are specific hour and minute of day to occur
+void setRTCspecificAlarm(int jamAlarm, int minimumAlarm) {
+  // Alarm 1 dapat sekali per detik, atau pada waktu tertentu - detik akurasi
+  // Digunakan di sini untuk waktu tertentu (jam & menit hari) - jadi dapat diatur beberapa kali
+  // Jalankan pada detik ke-30 agar tidak bertabrakan dengan setRTCrolloverAlarm()
+  // args adalah jam dan menit tertentu dari hari untuk terjadi
   if (DS3231ok) {
-    DS3231AlarmOne alarm1(0, alarmHour, alarmMin, 30, DS3231AlarmOneControl_HoursMinutesSecondsMatch);
+    DS3231AlarmOne alarm1(0, jamAlarm, minimumAlarm, 30, DS3231AlarmOneControl_HoursMinutesSecondsMatch);
     Rtc.SetAlarmOne(alarm1);
   }
 }
 
-void setRTCrolloverAlarm(int alarmHour, int alarmMin) {
-  // Alarm 2 can be once per minute, or at a given time - minute accuracy
-  // Used here for daily rollover alarm - set once
+void setRTCrolloverAlarm(int jamAlarm, int minimumAlarm) {
+  // Alarm 2 dapat sekali per menit, atau pada keakuratan waktu tertentu - menit
+  // Digunakan di sini untuk rollover harian alarm - set sekali
   if (DS3231ok) {
-    DS3231AlarmTwo alarm2(0, alarmHour, alarmMin, DS3231AlarmTwoControl_HoursMinutesMatch);
+    DS3231AlarmTwo alarm2(0, jamAlarm, minimumAlarm, DS3231AlarmTwoControl_HoursMinutesMatch);
     Rtc.SetAlarmTwo(alarm2);
   }
 }
 
 uint32_t getRTCtime() {
-  // get current RTC time as epoch
+  // mendapatkan waktu RTC saat ini sebagai epoch
   if (DS3231ok) {
     if (!Rtc.IsDateTimeValid()) LOG_WRN("RTC lost confidence in the DateTime!");
     return Rtc.GetDateTime().Unix32Time();
@@ -834,33 +834,33 @@ uint32_t getRTCtime() {
 }
 
 int RTCalarmed() {
-  // check if RTC alarm occurred and return alarm number
-  int wasAlarmed = 0;
+  // periksa apakah alarm RTC terjadi dan kembalikan nomor alarm
+  int wasDipicu = 0;
   if (DS3231ok) {
     if (RTCalarmFlag.exchange(false, std::memory_order_relaxed)) {
-      DS3231AlarmFlag flag = Rtc.LatchAlarmsTriggeredFlags(); // which alarms triggered and reset for next
-      if (flag & DS3231AlarmFlag_Alarm1) wasAlarmed = 1; 
-      if (flag & DS3231AlarmFlag_Alarm2) wasAlarmed = 2;
+      DS3231AlarmFlag penanda = Rtc.LatchAlarmsTriggeredFlags(); // yang alarm dipicu dan reset untuk berikutnya
+      if (penanda & DS3231AlarmFlag_Alarm1) wasDipicu = 1; 
+      if (penanda & DS3231AlarmFlag_Alarm2) wasDipicu = 2;
     }
   }
-  return wasAlarmed;
+  return wasDipicu;
 }
 
 float RTCtemperature() {
-  // internal temperature of DS3231
+  // suhu internal DS3231
   if (DS3231ok) {
-    RtcTemperature temp = Rtc.GetTemperature();
-    return temp.AsFloatDegC();
+    RtcTemperature sementara = Rtc.GetTemperature();
+    return sementara.AsFloatDegC();
   }
   return 0;
 }
 
-void RTCdatetime(char* datestring, int datestringLen) {
-  // return RTC formatted date time string
+void RTCdatetime(char* datestring, int datestringPanjang) {
+  // kembalikan RTC tanggal string waktu yang terformat
   if (DS3231ok) {
     if (!Rtc.IsDateTimeValid()) LOG_WRN("RTC lost confidence in the DateTime!");
-    RtcDateTime dt = Rtc.GetDateTime(); // seconds since jan 1 2000
-    snprintf(datestring, datestringLen, "%02u/%02u/%04u %02u:%02u:%02u",
+    RtcDateTime dt = Rtc.GetDateTime(); // detik sejak 1 Januari 2000
+    snprintf(datestring, datestringPanjang, "%02u/%02u/%04u %02u:%02u:%02u",
       dt.Day(), dt.Month(), dt.Year(), dt.Hour(), dt.Minute(), dt.Second());
   }
 }
@@ -872,10 +872,10 @@ void RTCdatetime(char* datestring, int datestringLen) {
 #endif // USE_DS3231
 
 /**************************** LCD1602 ******************************/
-// I2C LCD display: 2 lines, 16 cols 
-// Derived from https://github.com/arduino-libraries/LiquidCrystal
+// Tampilan LCD I2C: 2 baris, 16 kols 
+// Diadaptasi dari https://github.com/arduino-libraries/LiquidCrystal
 
-#define LCD1602 0x27 // 16 chars by 2 lines LCD
+#define LCD1602 0x27 // LCD dua baris dengan 16 karakter per baris
 #if USE_LCD1602
 
 // commands
@@ -888,13 +888,13 @@ void RTCdatetime(char* datestring, int datestringLen) {
 #define LCD_SETCGRAMADDR 0x40
 #define LCD_SETDDRAMADDR 0x80
 
-// flags for display entry mode
+// tanda untuk mode entri tampilan
 #define LCD_ENTRYRIGHT 0x00
 #define LCD_ENTRYLEFT 0x02
 #define LCD_ENTRYSHIFTINCREMENT 0x01
 #define LCD_ENTRYSHIFTDECREMENT 0x00
 
-// flags for display on/off control
+// tanda untuk ditampilkan pada/off kontrol
 #define LCD_DISPLAYON 0x04
 #define LCD_DISPLAYOFF 0x00
 #define LCD_CURSORON 0x02
@@ -902,13 +902,13 @@ void RTCdatetime(char* datestring, int datestringLen) {
 #define LCD_BLINKON 0x01
 #define LCD_BLINKOFF 0x00
 
-// flags for display/cursor shift
+// tanda untuk pergeseran tampilan/kursor
 #define LCD_DISPLAYMOVE 0x08
 #define LCD_CURSORMOVE 0x00
 #define LCD_MOVERIGHT 0x04
 #define LCD_MOVELEFT 0x00
 
-// flags for function set
+// tanda untuk fungsi ditata
 #define LCD_8BITMODE 0x10
 #define LCD_4BITMODE 0x00
 #define LCD_2LINE 0x08
@@ -916,13 +916,13 @@ void RTCdatetime(char* datestring, int datestringLen) {
 #define LCD_5x10DOTS 0x04
 #define LCD_5x8DOTS 0x00
 
-// flags for backlight control
+// flags untuk kontrol lampu latar
 #define LCD_BACKLIGHT 0x08
 #define LCD_NOBACKLIGHT 0x00
 
-#define En 0b00000100  // Enable bit
-#define Rw 0b00000010  // Read/Write bit
-#define Rs 0b00000001  // Register select bit
+#define En 0b00000100  // Bit pengaktifan
+#define Rw 0b00000010  // Bit baca dan tulis
+#define Rs 0b00000001  // Bit pemilihan register
 
 #define NUM_ROWS 2
 #define NUM_COLS 16
@@ -941,72 +941,72 @@ static void lcdWrite(uint8_t data) {
 
 static void writeNibble(uint8_t value) {
 	lcdWrite(value);
-	lcdWrite(value | En);	  // En high
+	lcdWrite(value | En);	  // En tinggi
 	delayMicroseconds(1);		// pulse
-	lcdWrite(value & ~En);	// En low
-	delayMicroseconds(50);	// commands need > 37us to settle
+	lcdWrite(value & ~En);	// En rendah
+	delayMicroseconds(50);	// Perintah memerlukan waktu lebih dari 37 µs
 }
 
 static void lcdSend(uint8_t value, uint8_t mode = 0) {
-  // write either command (mode = 0) or data, as two 4 bit values
+  // tulis perintah (mode = 0) atau data, sebagai nilai dua 4 bit
   if (LCD1602ok) {
     writeNibble((value & 0xf0) | mode);
     writeNibble(((value << 4 ) & 0xf0) | mode); 
   }
 }
 
-void lcdBacklight(bool lightOn) {
-  // Turn the backlight on / off
-  backlightval = (lightOn) ? LCD_BACKLIGHT : LCD_NOBACKLIGHT;
+void lcdBacklight(bool aktifCahaya) {
+  // Matikan lampu latarnya/matikan
+  backlightval = (aktifCahaya) ? LCD_BACKLIGHT : LCD_NOBACKLIGHT;
   lcdWrite(backlightval);
 }
 
 void lcdClear() {
-  // clear display, set cursor position to zero
+  // tampilkan jelas, atur posisi kursor ke nol
   lcdSend(LCD_CLEARDISPLAY);
   delayMicroseconds(2000);  
 }
 
 void lcdHome() {
-  // set cursor position to zero
+  // Kembalikan posisi kursor ke nol
   lcdSend(LCD_RETURNHOME);  
   delayMicroseconds(2000); 
 }
 
-void lcdDisplay(bool setDisplay) {
-  // Turn the display on / off (not backlight)
-  if (setDisplay) displaycontrol |= LCD_DISPLAYON;
+void lcdDisplay(bool aturDisplay) {
+  // Aktifkan tampilan pada / mati (bukan lampu latar)
+  if (aturDisplay) displaycontrol |= LCD_DISPLAYON;
   else displaycontrol &= ~LCD_DISPLAYON;
   lcdSend(LCD_DISPLAYCONTROL | displaycontrol);
 }
 
 static bool setupLCD1602() {  
   if (!LCD1602ok) {
-    if (deviceStatus[LCD1602]) {
+    if (statusDataPerangkatKeras[LCD1602]) {
       LCD1602ok = true;
       delay(50); 
       lcdBacklight(false);
       delay(1000);
   
-      // can only use 4 bit mode with PCF8574 as not enough pins for HD44780 8 bit.
-      // use magic sequence to set it
+      // hanya dapat menggunakan mode 4 bit dengan PCF8574 sebagai pin tidak cukup untuk HD44780 8 bit.
+      // gunakan urutan ajaib untuk mengaturnya
       writeNibble(0x03 << 4);
-      delayMicroseconds(4500); // wait min 4.1ms
+      delayMicroseconds(4500); // tunggu min 4.1m
       writeNibble(0x03 << 4);
-      delayMicroseconds(4500); // wait min 4.1ms
+      delayMicroseconds(4500); // tunggu min 4.1m
       writeNibble(0x03 << 4);
       delayMicroseconds(150);
       writeNibble(0x02 << 4);
     
-       // set initial display format
+       // Atur format tampilan awal
       lcdSend(LCD_FUNCTIONSET | LCD_4BITMODE | LCD_2LINE | LCD_5x8DOTS);  
       
-      // turn on display and clear content
+      // tampilkan tampilan dan isi yang jelas
       displaycontrol = LCD_DISPLAYON | LCD_CURSOROFF | LCD_BLINKOFF; 
       lcdDisplay(true);
       lcdClear();
       
-      // set the entry mode and set cursor position to top left
+      // Atur mode entri dan tempatkan kursor di kiri atas
       displaymode = LCD_ENTRYLEFT | LCD_ENTRYSHIFTDECREMENT;
       lcdSend(LCD_ENTRYMODESET | displaymode); 
       lcdHome();
@@ -1018,72 +1018,72 @@ static bool setupLCD1602() {
 }
 
 void lcdPrint(const char* str) {
-  // write string to lcd
+  // tulis string ke lcd
   int len = strlen(str);
   for (int i=0; i<len; i++) lcdSend((uint8_t)str[i], Rs);
 }
 
-void lcdSetCursorPos(uint8_t row, uint8_t col) {
-  // set row and col of cursor position
-	int row_offsets[] = {0x00, 0x40, 0x14, 0x54}; 
-  if (row >= NUM_ROWS) row = NUM_ROWS - 1;
+void lcdSetCursorPos(uint8_t barisData, uint8_t col) {
+  // Atur baris dan kolom kursor
+	int barisData_Offsets[] = {0x00, 0x40, 0x14, 0x54}; 
+  if (barisData >= NUM_ROWS) barisData = NUM_ROWS - 1;
   if (col >= NUM_COLS) col = NUM_COLS - 1;
-	lcdSend(LCD_SETDDRAMADDR | (col + row_offsets[row]));
+	lcdSend(LCD_SETDDRAMADDR | (col + barisData_Offsets[barisData]));
 }
 
-void lcdLineCursor(bool showLine) {
-  // Turn the underline cursor on / off
-  if (showLine) displaycontrol |= LCD_CURSORON;
+void lcdLineCursor(bool tampilkanBaris) {
+  // Aktifkan kursor garis bawah pada / mati
+  if (tampilkanBaris) displaycontrol |= LCD_CURSORON;
   else displaycontrol &= ~LCD_CURSORON;
 	lcdSend(LCD_DISPLAYCONTROL | displaycontrol);
 }
 
-void lcdBlinkCursor(bool showBlink) {
-  // Turn the blinking cursor on / off
-  if (showBlink) displaycontrol |= LCD_BLINKON;
+void lcdBlinkCursor(bool tampilkanBlink) {
+  // Aktifkan kursor berkedip pada / mati
+  if (tampilkanBlink) displaycontrol |= LCD_BLINKON;
   else displaycontrol &= ~LCD_BLINKON;
 	lcdSend(LCD_DISPLAYCONTROL | displaycontrol);
 }
 
-void lcdScrollText(bool scrollLeft) {
-  // scroll the current display left or right one position (no wrapping)
-  uint8_t moveDir = (scrollLeft) ? LCD_MOVELEFT : LCD_MOVERIGHT;
-  lcdSend(LCD_CURSORSHIFT | LCD_DISPLAYMOVE | moveDir);
+void lcdScrollText(bool scrollKiri) {
+  // geser posisi kiri atau kanan tampilan kini (tidak ada pembungkus)
+  uint8_t gerakDirektori = (scrollKiri) ? LCD_MOVELEFT : LCD_MOVERIGHT;
+  lcdSend(LCD_CURSORSHIFT | LCD_DISPLAYMOVE | gerakDirektori);
 }
 
-void lcdTextDirection(bool scrollLeft) {
-  // write text forward or backward from cursor 
-  if (scrollLeft) displaymode &= ~LCD_ENTRYLEFT;
+void lcdTextDirection(bool scrollKiri) {
+  // tulis teks kedepan atau kebelakang dari kursor 
+  if (scrollKiri) displaymode &= ~LCD_ENTRYLEFT;
   else displaymode |= LCD_ENTRYLEFT;
 	lcdSend(LCD_ENTRYMODESET | displaymode);
 }
 
-void lcdAutoScroll(bool autoScroll) {
-  // As each character entered at cursor, scroll previous text left
-	if (autoScroll) displaymode |= LCD_ENTRYSHIFTINCREMENT; 
+void lcdAutoScroll(bool otomatisScroll) {
+  // Ketika setiap karakter masuk pada kursor, geser teks sebelumnya ke kiri
+	if (otomatisScroll) displaymode |= LCD_ENTRYSHIFTINCREMENT; 
   else displaymode &= ~LCD_ENTRYSHIFTINCREMENT; 
 	lcdSend(LCD_ENTRYMODESET | displaymode);
 }
 
 void lcdLoadCustom(uint8_t charLoc, uint8_t charmap[]) {
-  // Load custom character
-  // To create, see https://maxpromer.github.io/LCD-Character-Creator/
-  // array of 8 lines of 5 bits, where bits represent pixel on / off
-  // eg define & load custom char (degrees celsius symbol)
+  // Muat karakter gubahan
+  // Buat karakter melalui https://maxpromer.github.io/LCD-Character-Creator/
+  // array dari 8 baris dari 5 bit, di mana bit mewakili piksel pada / mati
+  // eg definisikan karakter ubahan & load (degrees celsius simbol)
   // uint8_t celsius[] = {B01000, B10100, B01011, B00100, B00100, B00100, B00011, B00000};
   // enum customChar {CELSIUS, CC1, CC2, CC3, CC4, CC5, CC6, CC7};
   // lcdLoadCustom(CELSIUS, celsius);
   // lcdWriteCustom(CELSIUS);
   if (charLoc > 7) LOG_WRN("custom char number %u out of range", charLoc);
   else {
-  	charLoc &= 0x7; // CGRAM location to load 0 - 7
+  	charLoc &= 0x7; // Lokasi CGRAM untuk dimuat 0 - 7
   	lcdSend(LCD_SETCGRAMADDR | (charLoc << 3));
   	for (int i=0; i<8; i++)	lcdSend(charmap[i], Rs);
   }
 }
 
 void lcdWriteCustom(uint8_t charLoc) {
-  // write one of 8 custom chars 
+  // tulis salah satu dari 8 karakter kustom 
   if (charLoc > 7) LOG_WRN("custom char number %u out of range", charLoc);
   else lcdSend(charLoc, Rs);
 }
@@ -1091,68 +1091,68 @@ void lcdWriteCustom(uint8_t charLoc) {
 #endif // USE_LCD1602
 
 
-/************** Poll devices for data ***************/
+/************** Perangkat polls untuk data ***************/
 
-bool accelUse = false;
-int accelDeg = 2;
+bool akselerometerGunakan = false;
+int akselerometerDerajat = 2;
 
-static bool haveMovement = false;
+static bool punyaPergerakan = false;
 
 bool checkAccelMove() {
-  return haveMovement;
+  return punyaPergerakan;
 }
 
-#if !INCLUDE_DRONE // drone uses its own loop in camDrone.cpp
+#if !INCLUDE_DRONE // Drone memiliki perulangan sendiri di camDrone.cpp
 #ifdef IS_POLLABLE
 
-static TaskHandle_t sensorPollHandle = NULL;
-static int pollInterval = 1; // polling interval in secs
+static TaskHandle_t sensorJajakPegangan = NULL;
+static int jajakJeda = 1; // jeda polling dalam detik
 
 #if USE_MPU && defined(ISCAM)
 
 static void getAccelMove() {
-  // determine if sufficient accelerometer movement has occurred
-  haveMovement = false;
-  static int posData[2][3];
-  int currMove = 0;
+  // menentukan apakah pergerakan accelerometer yang cukup telah terjadi
+  punyaPergerakan = false;
+  static int posisiData[2][3];
+  int gerakKini = 0;
   for (int i = 0; i < 3; i++) {
-    posData[0][i] = (int)mpuData[i];
-    currMove += abs(posData[0][i] - posData[1][i]);
-    posData[1][i] = posData[0][i];
+    posisiData[0][i] = (int)mpuData[i];
+    gerakKini += abs(posisiData[0][i] - posisiData[1][i]);
+    posisiData[1][i] = posisiData[0][i];
   }
-  if (currMove > accelDeg) haveMovement = true;
+  if (gerakKini > akselerometerDerajat) punyaPergerakan = true;
 }
 
 #endif // ISCAM
 
 static void sensorPollTask(void* p) {
-  uint32_t sampleInterval = 1000 * (pollInterval < 1 ? 1 : pollInterval);
+  uint32_t jedaSampel = 1000 * (jajakJeda < 1 ? 1 : jajakJeda);
   while (true) {
-    uint32_t startTime = millis();
+    uint32_t waktuMulai = millis();
 #if USE_MPU
  #ifdef USE_MPU9250
     if (MPU9250ok) updateMPU9250data();
  #endif
     if (MPU6050ok) updateMPU6050data();
   #ifdef ISCAM
-    if (accelUse) getAccelMove();
+    if (akselerometerGunakan) getAccelMove();
   #endif
 #endif
 #if USE_BMx280
     if (BMx280ok) updateBMx280();
 #endif
-    // wait for next collection interval
-    uint32_t elapsedTime = millis() - startTime;
-    if (elapsedTime < sampleInterval) vTaskDelay(pdMS_TO_TICKS(sampleInterval - elapsedTime));
+    // tunggu jeda koleksi berikutnya
+    uint32_t berlaluWaktu = millis() - waktuMulai;
+    if (berlaluWaktu < jedaSampel) vTaskDelay(pdMS_TO_TICKS(jedaSampel - berlaluWaktu));
   }
 }
 
 static void startPollTask() {
-  // poll input sensors for data
+  // jajak pendapat sensor masukan untuk data
 #if USE_TELEM
-  pollInterval = srtInterval;
+  jajakJeda = jedaSrt;
 #endif
-  if (sensorPollHandle == NULL) xTaskCreateWithCaps(sensorPollTask, "sensorPollTask", SENSOR_STACK_SIZE, NULL, SENSOR_PRI, &sensorPollHandle, STACK_MEM); 
+  if (sensorJajakPegangan == NULL) xTaskCreateWithCaps(sensorPollTask, "sensorPollTask", SENSOR_STACK_SIZE, NULL, SENSOR_PRI, &sensorJajakPegangan, STACK_MEM); 
 }
 
 #endif  // IS_POLLABLE
@@ -1161,21 +1161,21 @@ static void startPollTask() {
 
 /**************************** Setup ******************************/
 
-bool checkI2Cdevice(const char* devName) {
-  // get current device status
-  if (!strcmp(devName, "SSD1306")) return deviceStatus[SSD1306_BIaddr] || deviceStatus[SSD1306_Extaddr] ? true : false;
-  if (!strcmp(devName, "PCF8591")) return deviceStatus[PCF8591addr];
-  if (!strcmp(devName, "BMx280")) return deviceStatus[BMx280_Def] || deviceStatus[BMx280_Alt] ? true : false;
-  if (!strcmp(devName, "MPUxxxx")) return deviceStatus[MPUxxxx_HIGH] || deviceStatus[MPUxxxx_LOW]  ? true : false;
-  if (!strcmp(devName, "DS3231")) return deviceStatus[DS3231_RTC];
-  if (!strcmp(devName, "LCD1602")) return deviceStatus[LCD1602];
-  if (!strcmp(devName, "VL53L1X")) return deviceStatus[TOF_ADDR];
-  LOG_WRN("Device name %s not recognised", devName);
+bool checkI2Cdevice(const char* perangkatNama) {
+  // get status perangkat saat ini
+  if (!strcmp(perangkatNama, "SSD1306")) return statusDataPerangkatKeras[SSD1306_BIaddr] || statusDataPerangkatKeras[SSD1306_Extaddr] ? true : false;
+  if (!strcmp(perangkatNama, "PCF8591")) return statusDataPerangkatKeras[PCF8591addr];
+  if (!strcmp(perangkatNama, "BMx280")) return statusDataPerangkatKeras[BMx280_Def] || statusDataPerangkatKeras[BMx280_Alt] ? true : false;
+  if (!strcmp(perangkatNama, "MPUxxxx")) return statusDataPerangkatKeras[MPUxxxx_HIGH] || statusDataPerangkatKeras[MPUxxxx_LOW]  ? true : false;
+  if (!strcmp(perangkatNama, "DS3231")) return statusDataPerangkatKeras[DS3231_RTC];
+  if (!strcmp(perangkatNama, "LCD1602")) return statusDataPerangkatKeras[LCD1602];
+  if (!strcmp(perangkatNama, "VL53L1X")) return statusDataPerangkatKeras[TOF_ADDR];
+  LOG_WRN("Device name %s not recognised", perangkatNama);
   return false;
 }
 
 static void prepI2Cdevices() {
-  // setup available I2C devices 
+  // setup perangkat I2C yang tersedia 
 #if USE_SSD1306
   setupOled();
 #endif

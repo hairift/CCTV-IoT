@@ -1,13 +1,10 @@
-//
-// Telemetry data recorded to storage during camera recording
-// Formatted as CSV file for presentation in spreadsheet
-// and as a SRT file to provide video subtitles when used with a media player
-// Sensor data obtained from user supplied libraries and code
-// Need to check 'Use telemetry recording' under Peripherals button on Edit Config web page
-// and have downloaded relevant device libraries.
-// Best used on ESP32S3, not tested on ESP32
+/*
+Selama perekaman, simpan data sensor sebagai CSV untuk lembar kerja
+dan SRT untuk takarir video. Pasang pustaka sensor, aktifkan dukungan
+I2C dan pilih Rekam telemetri pada pengaturan periferal. Utamakan ESP32-S3.
 
-// s60sc 2023, 2024
+s60sc 2023, 2024
+*/
 
 #include "appGlobals.h"
 
@@ -16,202 +13,202 @@
 #error "Need INCLUDE_I2C true"
 #endif
 
-// If separate I2C pins are not defined, then the telemetry I2C devices
-// share the camera I2C pins: SIOD_GPIO_NUM and SIOC_GPIO_NUM in camera_pins.h are shared
+// Jika terpisah I2C pin tidak didefinisikan, maka perangkat telemetri I2 C
+// Gunakan bersama pin kamera SIOD_GPIO_NUM dan SIOC_GPIO_NUM di camera_pins.h
 
-#define NUM_BUFF 2 // CSV, SRT
-#define MAX_LINE_LEN 128 // adjust to be max size of formatted telemetry row
+#define NUM_BUFF 2 // CSV dan SRT
+#define MAX_LINE_LEN 128 // Panjang maksimum satu baris telemetri terformat
 
-TaskHandle_t telemetryHandle = NULL;
-bool teleUse = false;
-static int teleInterval = 1;
-static char* teleBuf[NUM_BUFF]; // csv and srt telemetry data buffers
-static size_t highPoint[NUM_BUFF]; // indexes to buffers
-static std::atomic<bool> capturing = false;
-static char teleFileName[FILE_NAME_LEN];
-char srtBuffer[MAX_LINE_LEN]; // store each srt entry, for subtitle streaming
-char csvHeader[MAX_LINE_LEN]; // column headers for CSV file
-size_t srtBytes = 0;
+TaskHandle_t peganganTelemetri = NULL;
+bool telemetriGunakan = false;
+static int telemetriJeda = 1;
+static char* telemetriWadah[NUM_BUFF]; // csv dan srt telemetri penyangga data
+static size_t highPoint[NUM_BUFF]; // indeks ke penyangga
+static std::atomic<bool> merekam = false;
+static char telemetriBerkasNama[FILE_NAME_LEN];
+char penyanggaSrt[MAX_LINE_LEN]; // simpan setiap entri srt, untuk streaming subjudul
+char csvKepala[MAX_LINE_LEN]; // tajuk kolom bagi berkas CSV
+size_t bitaSrt = 0;
 
-/*************** USER TO MODIFY CODE BELOW for REQUIRED SENSORS ******************/
+/*************** PENGGUNA UNTUK MODE MODIFY DILAKUKAN UNTUK REQUIRED SENSOR ******************/
 
-// example code for BMx280 and MPU9250 I2C sensors 
-// if using GY-91 board (combination BMP280 + MPU9250), 
-//  then in periphsI2C.cpp, set both USE_BMx280 and USE_MPU9250 to true
-// GY-91 best powered via 5V to VIN (using internal LDO) than direct 3V3
+// kode contoh untuk sensor BMx280 dan MPU9250 I2C 
+// jika menggunakan papan GY-91 (kombinasi BMP280 + MPU9250), 
+//  Selanjutnya aktifkan dukungan BMx280 dan MPU9250
+// GY-91 dengan kekuatan 5V ke VIN (menggunakan LDO internal) daripada langsung 3V3
 
-// user defined CSV header row per device used, must start with a comma
+// pengguna mendefinisikan baris header CSV per perangkat yang digunakan, harus dimulai dengan sebuah koma
 #define BMP_CSV ",Temperature (C),Pressure (mb),Altitude (m)"
 #define BME_CSV ",Humidity (%)"
 #define MPU_CSV ",Pitch°,Roll°,Heading°"
-// user defined SRT content line per device used, must start with 2 spaces
+// baris isi SRT per perangkat yang digunakan harus dimulai dengan 2 spasi
 #define BMP_SRT "  %0.1fC  %0.1fmb  %0.1fm"
 #define BME_SRT "  %0.1fRH "
 #define MPU_SRT "  P:%0.1f° R:%0.1f° H:%0.1f°"
 
 
-static bool isBME = false;
-static bool haveBMX = false;
-static bool haveMPU = false;
+static bool apakahBME = false;
+static bool punyaBMX = false;
+static bool punyaMPU = false;
 
 static bool setupSensors() {
-  // setup required sensors
-  bool res = false;
+  // setup sensor yang diperlukan
+  bool hasilOperasi = false;
 #if USE_BMx280  
   if (checkI2Cdevice("BMx280")) {
-    isBME = identifyBMx();
-    strncat(csvHeader, BMP_CSV, MAX_LINE_LEN - strlen(csvHeader) - 1);
-    if (isBME) strncat(csvHeader, BME_CSV, MAX_LINE_LEN - strlen(csvHeader) - 1);
-    haveBMX = res = true;
+    apakahBME = identifyBMx();
+    strncat(csvKepala, BMP_CSV, MAX_LINE_LEN - strlen(csvKepala) - 1);
+    if (apakahBME) strncat(csvKepala, BME_CSV, MAX_LINE_LEN - strlen(csvKepala) - 1);
+    punyaBMX = hasilOperasi = true;
   }
 #endif
 
 #if USE_MPU
   if (checkI2Cdevice("MPUxxxx")) {
-    strncat(csvHeader, MPU_CSV, MAX_LINE_LEN - strlen(csvHeader) - 1);
-    haveMPU = res = true;
+    strncat(csvKepala, MPU_CSV, MAX_LINE_LEN - strlen(csvKepala) - 1);
+    punyaMPU = hasilOperasi = true;
   }
 #endif
 
-  return res; 
+  return hasilOperasi; 
 }
 
 static void getSensorData() {
-  // get sensor data and format as csv row & srt entry in buffers
+  // dapatkan data sensor dan format sebagai baris csv & masukan srt dalam penyangga
 #if USE_BMx280
-  if (haveBMX) {
+  if (punyaBMX) {
     float* bmxData = getBMx280();
-    highPoint[0] += snprintf(teleBuf[0] + highPoint[0], MAX_LINE_LEN, ",%0.1f,%0.1f,%0.1f", bmxData[0], bmxData[1], bmxData[2]);
-    highPoint[1] += snprintf(teleBuf[1] + highPoint[1], MAX_LINE_LEN, BMP_SRT, bmxData[0], bmxData[1], bmxData[2]);
-    if (isBME) {
-      highPoint[0] += snprintf(teleBuf[0] + highPoint[0], MAX_LINE_LEN, ",%0.1f", bmxData[3]);
-      highPoint[1] += snprintf(teleBuf[1] + highPoint[1], MAX_LINE_LEN, BME_SRT, bmxData[3]);
+    highPoint[0] += snprintf(telemetriWadah[0] + highPoint[0], MAX_LINE_LEN, ",%0.1f,%0.1f,%0.1f", bmxData[0], bmxData[1], bmxData[2]);
+    highPoint[1] += snprintf(telemetriWadah[1] + highPoint[1], MAX_LINE_LEN, BMP_SRT, bmxData[0], bmxData[1], bmxData[2]);
+    if (apakahBME) {
+      highPoint[0] += snprintf(telemetriWadah[0] + highPoint[0], MAX_LINE_LEN, ",%0.1f", bmxData[3]);
+      highPoint[1] += snprintf(telemetriWadah[1] + highPoint[1], MAX_LINE_LEN, BME_SRT, bmxData[3]);
     } else {
     }
   #if INCLUDE_MQTT
-    if (mqtt_active) {
-      sprintf(jsonBuff, "{\"Temp\":\"%0.1f\", \"TIME\":\"%s\"}", bmxData[0], esp_log_system_timestamp());
-      mqttPublish(jsonBuff);
+    if (mqtt_Aktif) {
+      sprintf(tampunganJson, "{\"Temp\":\"%0.1f\", \"TIME\":\"%s\"}", bmxData[0], esp_log_system_timestamp());
+      mqttPublish(tampunganJson);
     }
   #endif
   }
 #endif
 
 #if (USE_MPU)
-  if (haveMPU) {
+  if (punyaMPU) {
     float* mpuData = getMPUdata();
-    highPoint[0] += snprintf(teleBuf[0] + highPoint[0], MAX_LINE_LEN, ",%0.1f,%0.1f,%0.1f", mpuData[0], mpuData[1], mpuData[2]); 
-    highPoint[1] += snprintf(teleBuf[1] + highPoint[1], MAX_LINE_LEN, MPU_SRT, mpuData[0], mpuData[1], mpuData[2]);  
+    highPoint[0] += snprintf(telemetriWadah[0] + highPoint[0], MAX_LINE_LEN, ",%0.1f,%0.1f,%0.1f", mpuData[0], mpuData[1], mpuData[2]); 
+    highPoint[1] += snprintf(telemetriWadah[1] + highPoint[1], MAX_LINE_LEN, MPU_SRT, mpuData[0], mpuData[1], mpuData[2]);  
   }
 #endif
 }
 
 /*************** LEAVE CODE BELOW AS IS UNLESS YOU KNOW WHAT YOURE DOING ******************/
 
-void storeSensorData(bool fromStream) {
-  // can be called from telemetry task or streaming task
-  if (fromStream) {
-    // called from streaming task
-    if (capturing.load(std::memory_order_relaxed)) return; // as being stored by telemetry task
+void storeSensorData(bool dariSiaran) {
+  // dapat dipanggil dari tugas telemetri atau streaming
+  if (dariSiaran) {
+    // dipanggil dari tugas streaming
+    if (merekam.load(std::memory_order_relaxed)) return; // sebagai sedang disimpan oleh tugas telemetri
     else highPoint[0] = highPoint[1] = 0;
   }
-  size_t startData = highPoint[1];
+  size_t dataAwal = highPoint[1];
   getSensorData();
-  if (!srtBytes) { 
-    srtBytes = min(highPoint[1] - startData, (size_t)(MAX_LINE_LEN - 1));
-    memcpy(srtBuffer, teleBuf[1] + startData, srtBytes);
-    srtBuffer[srtBytes] = 0;
+  if (!bitaSrt) { 
+    bitaSrt = min(highPoint[1] - dataAwal, (size_t)(MAX_LINE_LEN - 1));
+    memcpy(penyanggaSrt, telemetriWadah[1] + dataAwal, bitaSrt);
+    penyanggaSrt[bitaSrt] = 0;
   }
 }
 
 static void telemetryTask(void* pvParameters) {
-  uint32_t sampleInterval = 1000 * (teleInterval < 1 ? 1 : teleInterval);
+  uint32_t jedaSampel = 1000 * (telemetriJeda < 1 ? 1 : telemetriJeda);
   while (true) {
     ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
-    capturing.store(true, std::memory_order_relaxed);
-    int srtSeqNo = 1;
-    uint32_t srtTime = 0;
-    char timeStr[10];
-    // open storage files
+    merekam.store(true, std::memory_order_relaxed);
+    int srtUrutanNomor = 1;
+    uint32_t waktuSrt = 0;
+    char waktuTeks[10];
+    // buka berkas penyimpanan
     if (STORAGE.exists(TELETEMP)) STORAGE.remove(TELETEMP);
     if (STORAGE.exists(SRTTEMP)) STORAGE.remove(SRTTEMP);
-    File teleFile = STORAGE.open(TELETEMP, FILE_WRITE);
-    File srtFile = STORAGE.open(SRTTEMP, FILE_WRITE);
-    // write CSV header row to buffer
-    highPoint[0] = sprintf(teleBuf[0], "Time%s\n", csvHeader); 
+    File telemetriBerkas = STORAGE.open(TELETEMP, FILE_WRITE);
+    File berkasSrt = STORAGE.open(SRTTEMP, FILE_WRITE);
+    // tulis baris header CSV ke buffer
+    highPoint[0] = sprintf(telemetriWadah[0], "Time%s\n", csvKepala); 
     highPoint[1] = 0;
     
-    // loop while camera recording
-    while (capturing.load(std::memory_order_relaxed)) {
-      uint32_t startTime = millis();
-      // write header for this subtitle
-      formatElapsedTime(timeStr, srtTime, true);
-      highPoint[1] += snprintf(teleBuf[1] + highPoint[1], MAX_LINE_LEN, "%d\n%s,000 --> ", srtSeqNo++, timeStr);
-      srtTime += sampleInterval;
-      formatElapsedTime(timeStr, srtTime, true);
-      highPoint[1] += snprintf(teleBuf[1] + highPoint[1], MAX_LINE_LEN,"%s,000\n", timeStr);
-      // write current time for csv row and srt entry
-      time_t currEpoch = getEpoch();
-      for (int i = 0; i < NUM_BUFF; i++) highPoint[i] += strftime(teleBuf[i] + highPoint[i], 10, "%H:%M:%S", localtime(&currEpoch));
-      // get and store data from sensors 
+    // loop ketika merekam kamera
+    while (merekam.load(std::memory_order_relaxed)) {
+      uint32_t waktuMulai = millis();
+      // tulis header untuk subtitel ini
+      formatElapsedTime(waktuTeks, waktuSrt, true);
+      highPoint[1] += snprintf(telemetriWadah[1] + highPoint[1], MAX_LINE_LEN, "%d\n%s,000 --> ", srtUrutanNomor++, waktuTeks);
+      waktuSrt += jedaSampel;
+      formatElapsedTime(waktuTeks, waktuSrt, true);
+      highPoint[1] += snprintf(telemetriWadah[1] + highPoint[1], MAX_LINE_LEN,"%s,000\n", waktuTeks);
+      // tulis waktu ini untuk baris csv dan masukan srt
+      time_t epokKini = getEpoch();
+      for (int i = 0; i < NUM_BUFF; i++) highPoint[i] += strftime(telemetriWadah[i] + highPoint[i], 10, "%H:%M:%S", localtime(&epokKini));
+      // ambil dan simpan data dari sensor 
       storeSensorData(false);
-      // add newline to finish row
-      highPoint[0] += sprintf(teleBuf[0] + highPoint[0], "\n"); 
-      highPoint[1] += sprintf(teleBuf[1] + highPoint[1], "\n\n");
+      // tambah baris baru untuk menyelesaikan baris
+      highPoint[0] += sprintf(telemetriWadah[0] + highPoint[0], "\n"); 
+      highPoint[1] += sprintf(telemetriWadah[1] + highPoint[1], "\n\n");
       
-      // if marker overflows buffer, write to storage
+      // jika penanda overflow buffer, tulis ke penyimpanan
       for (int i = 0; i < NUM_BUFF; i++) {
         if (highPoint[i] >= RAMSIZE) {
           highPoint[i] -= RAMSIZE;
-          if (i) srtFile.write((uint8_t*)teleBuf[i], RAMSIZE);
-          else teleFile.write((uint8_t*)teleBuf[i], RAMSIZE);
-          // push overflow to buffer start
-          memcpy(teleBuf[i], teleBuf[i]+RAMSIZE, highPoint[i]);
+          if (i) berkasSrt.write((uint8_t*)telemetriWadah[i], RAMSIZE);
+          else telemetriBerkas.write((uint8_t*)telemetriWadah[i], RAMSIZE);
+          // push overflow ke buffer start
+          memcpy(telemetriWadah[i], telemetriWadah[i]+RAMSIZE, highPoint[i]);
         }
       }
-      // wait for next collection interval
-     uint32_t elapsedTime = millis() - startTime;
-     if (elapsedTime < sampleInterval) vTaskDelay(pdMS_TO_TICKS(sampleInterval - elapsedTime));
+      // tunggu jeda koleksi berikutnya
+     uint32_t berlaluWaktu = millis() - waktuMulai;
+     if (berlaluWaktu < jedaSampel) vTaskDelay(pdMS_TO_TICKS(jedaSampel - berlaluWaktu));
     }
     
-    // capture finished, write remaining buff to storage 
-    if (highPoint[0]) teleFile.write((uint8_t*)teleBuf[0], highPoint[0]);
-    if (highPoint[1]) srtFile.write((uint8_t*)teleBuf[1], highPoint[1]);
-    teleFile.close();
-    srtFile.close();
-    // rename temp files to specific file names using avi file name with relevant extension
-    changeExtension(teleFileName, CSV_EXT);
-    STORAGE.rename(TELETEMP, teleFileName);
-    changeExtension(teleFileName, SRT_EXT);
-    STORAGE.rename(SRTTEMP, teleFileName);
-    LOG_INF("Saved %d entries in telemetry files", srtSeqNo);
+    // menangkap selesai, menulis sisa penggemar ke penyimpanan 
+    if (highPoint[0]) telemetriBerkas.write((uint8_t*)telemetriWadah[0], highPoint[0]);
+    if (highPoint[1]) berkasSrt.write((uint8_t*)telemetriWadah[1], highPoint[1]);
+    telemetriBerkas.close();
+    berkasSrt.close();
+    // ganti nama berkas temp ke nama berkas spesifik menggunakan nama berkas avi dengan ekstensi relevan
+    changeExtension(telemetriBerkasNama, CSV_EXT);
+    STORAGE.rename(TELETEMP, telemetriBerkasNama);
+    changeExtension(telemetriBerkasNama, SRT_EXT);
+    STORAGE.rename(SRTTEMP, telemetriBerkasNama);
+    LOG_INF("Saved %d entries in telemetry files", srtUrutanNomor);
   }
 }
 
 void prepTelemetry() {
-  // called by app initialisation
-  if (teleUse) {
-    teleInterval = srtInterval;
-    for (int i=0; i < NUM_BUFF; i++) teleBuf[i] = psramFound() ? (char*)ps_malloc(RAMSIZE + MAX_LINE_LEN) : (char*)malloc(RAMSIZE + MAX_LINE_LEN);
-    if (setupSensors()) xTaskCreateWithCaps(&telemetryTask, "telemetryTask", TELEM_STACK_SIZE, NULL, TELEM_PRI, &telemetryHandle, STACK_MEM);
-    else teleUse = false;
-    LOG_INF("Telemetry recording %s available", teleUse ? "is" : "NOT");
+  // dipanggil oleh aplikasi inisialisasi
+  if (telemetriGunakan) {
+    telemetriJeda = jedaSrt;
+    for (int i=0; i < NUM_BUFF; i++) telemetriWadah[i] = psramFound() ? (char*)ps_malloc(RAMSIZE + MAX_LINE_LEN) : (char*)malloc(RAMSIZE + MAX_LINE_LEN);
+    if (setupSensors()) xTaskCreateWithCaps(&telemetryTask, "telemetryTask", TELEM_STACK_SIZE, NULL, TELEM_PRI, &peganganTelemetri, STACK_MEM);
+    else telemetriGunakan = false;
+    LOG_INF("Telemetry recording %s available", telemetriGunakan ? "is" : "NOT");
     debugMemory("prepTelemetry");
   }
 }
 
 bool startTelemetry() {
-  // called when camera recording started
-  bool res = true;
-  if (teleUse && telemetryHandle != NULL) xTaskNotifyGive(telemetryHandle); // wake up task
-  else res = false;
-  return res;
+  // dipanggil ketika rekaman kamera dimulai
+  bool hasilOperasi = true;
+  if (telemetriGunakan && peganganTelemetri != NULL) xTaskNotifyGive(peganganTelemetri); // bangun tugas
+  else hasilOperasi = false;
+  return hasilOperasi;
 }
 
-void stopTelemetry(const char* fileName) {
-  // called when camera recording stopped
-  if (teleUse) strcpy(teleFileName, fileName); 
-  capturing.store(false, std::memory_order_relaxed); // stop task
+void stopTelemetry(const char* namaBerkas) {
+  // dipanggil ketika rekaman kamera berhenti
+  if (telemetriGunakan) strcpy(telemetriBerkasNama, namaBerkas); 
+  merekam.store(false, std::memory_order_relaxed); // Hentikan tugas
 }
 
 #endif

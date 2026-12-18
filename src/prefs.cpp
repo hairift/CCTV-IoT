@@ -1,48 +1,33 @@
+/*
+Konfigurasi disimpan di flash atau SD. Kata sandi disimpan di NVS.
+loadConfig() membaca berkas ke dalam vektor lalu menerapkan nilainya.
+statusHandler() mengirim status sebagai JSON ke peramban.
+Perubahan dari peramban diterapkan melalui updateStatus() dan updateAppStatus().
+saveConfigVect() menulis kembali vektor ke berkas.
 
-/* 
-  Management and storage of application configuration state.
-  Configuration file stored on flash or SD, except passwords which are stored in NVS
-   
-  Workflow:
-  loadConfig:
-    file -> loadConfigVect+loadKeyVal -> vector -> getNextKeyVal+updatestatus+updateAppStatus -> vars 
-                                                   retrieveConfigVal (as required)
-  statusHandler:
-    vector -> buildJsonString+buildAppJsonString -> browser 
-  controlHandler: 
-    browser -> updateStatus+updateAppStatus -> updateConfigVect -> vector -> saveConfigVect -> file 
-                                            -> vars
-                                            
-  config field types:
-  - A : Action button
-  - B : Radio Buttons B:lab1:lab2:etc
-  - C : Checkbox (as slider)
-  - D : Display only text
-  - L : Binary string input
-  - N : Number
-  - R : Range (as slider) R:min:max:step
-  - S : Select options S:lab1:lab2:etc
-  - T : Editable Text
-  - X : Text input field not updated by app
+Jenis kolom konfigurasi
+A tombol aksi, B pilihan tunggal, C sakelar, D teks hanya baca,
+L teks biner, N bilangan, R penggeser (R:min:maks:langkah),
+S daftar pilihan (S:label1:label2), T teks yang dapat diubah,
+X area teks yang tidak diperbarui oleh aplikasi.
 
-  s60sc 2022, 2024, 2026
-  with contributions from PoloB12
+s60sc 2022, 2024, 2026 dengan kontribusi PoloB12
 */
 
 #include "appGlobals.h"
-#include <charconv> // Required for std::from_chars
+#include <charconv> // Urai bilangan dengan std::from_chars.
 
 using Entry = std::vector<std::string>;
 static std::vector<Entry> configs;
 static Preferences prefs; 
-static char appId[16];
-static char variable[FILE_NAME_LEN] = {0};
+static char idAplikasi[16];
+static char variabel[FILE_NAME_LEN] = {0};
 static char value[IN_FILE_NAME_LEN] = {0};
-time_t currEpoch = 0;
+time_t epokKini = 0;
 
-// the configs vector is shared by httpd (status JSON, saves), statusCheckTask
-// (download progress) and the ping task (extIP); sorting or a string reallocation during a read
-// could crash. Recursive because buildJsonString() -> updateAppStatus() -> updateConfigVect().
+// vektor konfigurasi dibagikan oleh httpd (status JSON, simpan), statusCheckTask
+// (kemajuan unduhan) dan tugas ping (IP eksternal). Pengurutan atau realokasi teks saat pembacaan
+// dapat gagal. Mutex rekursif diperlukan saat buildJsonString() memanggil updateAppStatus() lalu updateConfigVect().
 static SemaphoreHandle_t cfgMutex() {
   static SemaphoreHandle_t m = xSemaphoreCreateRecursiveMutex();
   return m;
@@ -56,68 +41,68 @@ static inline bool isPassKey(const std::string& k) {
   return k.length() >= 5 && k.compare(k.length() - 5, 5, "_Pass") == 0;
 }
 
-/********************* generic Config functions ****************************/
+/********************* fungsi Konfigurasi generik ****************************/
 
 static bool getNextKeyVal() {
-  // return next key and value from configs on each call in key order
-  static int row = 0;
-  if (row++ < configs.size()) {
-    strncpy(variable, configs[row - 1][0].c_str(), sizeof(variable) - 1);
-    strncpy(value, configs[row - 1][1].c_str(), sizeof(value) - 1); 
+  // kembalikan kunci dan nilai berikutnya dari konfigurasi pada setiap panggilan dalam urutan kunci
+  static int barisData = 0;
+  if (barisData++ < configs.size()) {
+    strncpy(variabel, configs[barisData - 1][0].c_str(), sizeof(variabel) - 1);
+    strncpy(value, configs[barisData - 1][1].c_str(), sizeof(value) - 1); 
     return true;
   }
-  // end of vector reached, reset
-  row = 0;
+  // akhir dari vektor dicapai, reset
+  barisData = 0;
   return false;
 }
 
 void showConfigVect() {
   for (const std::vector<std::string>& innerVector : configs) {
-    // Print each element of the inner vector
+    // Cetak setiap elemen dari vektor dalam
     for (const std::string& element : innerVector) {
       LOG_RAW("%s,", element.c_str()); 
       delay(10);
     }
-    logLine(); // Add a newline after each inner vector
+    logLine(); // Tambahkan baris baru setelah setiap vektor dalam
   }
 }
 
 void reloadConfigs() {
-  while (getNextKeyVal()) updateStatus(variable, value, false);
+  while (getNextKeyVal()) updateStatus(variabel, value, false);
 #if INCLUDE_MQTT
-  if (mqtt_active) {
+  if (mqtt_Aktif) {
     buildJsonString(1);
-    mqttPublishPath("status", jsonBuff);
+    mqttPublishPath("status", tampunganJson);
   }
 #endif
 }
 
 static int getKeyPos(const std::string& thisKey) {
-  // get location of given key to retrieve other elements
+  // dapatkan lokasi dari kunci yang diberikan untuk mengambil elemen lain
   if (configs.empty()) return -1;
-  auto lower = std::lower_bound(configs.begin(), configs.end(), thisKey, [](
+  auto kecil = std::lower_bound(configs.begin(), configs.end(), thisKey, [](
     const std::vector<std::string> &a, const std::string &b) { 
     return a[0] < b;}
   );
-  int keyPos = std::distance(configs.begin(), lower); 
-  if (keyPos < configs.size() && thisKey == configs[keyPos][0]) return keyPos;
+  int posisiKunci = std::distance(configs.begin(), kecil); 
+  if (posisiKunci < configs.size() && thisKey == configs[posisiKunci][0]) return posisiKunci;
 //  else LOG_VRB("Key %s not found", thisKey.c_str()); 
-  return -1; // not found
+  return -1; // tidak ditemukan
 }
 
-bool updateConfigVect(const char* variable, const char* value) {
+bool updateConfigVect(const char* variabel, const char* value) {
   CfgLock lock;
-  std::string thisKey(variable);
+  std::string thisKey(variabel);
   std::string thisVal(value);
-  // passwords live only in NVS and their variables; the vector (served by /status)
-  // holds asterisks of the same length - the Wi-Fi password used to be in the /status response
+  // Kata sandi hanya ada di NVS dan variabel terkait. Vektor yang dikirim oleh /status
+  // memegang tanda bintang dari panjang yang sama - sandi Wi-Fi yang digunakan dalam respon /status
   if (isPassKey(thisKey)) thisVal.assign(thisVal.length(), '*');
-  int keyPos = getKeyPos(thisKey);
-  if (keyPos >= 0) {
-    // update value unless read only, eg button
-    if (configs[keyPos][3] != "A") {
+  int posisiKunci = getKeyPos(thisKey);
+  if (posisiKunci >= 0) {
+    // nilai update kecuali hanya dibaca, eg tombol
+    if (configs[posisiKunci][3] != "A") {
       if (psramFound()) heap_caps_malloc_extmem_enable(MIN_RAM); 
-      configs[keyPos][1] = thisVal;
+      configs[posisiKunci][1] = thisVal;
       if (psramFound()) heap_caps_malloc_extmem_enable(MAX_RAM);
     }
     return true;
@@ -125,23 +110,23 @@ bool updateConfigVect(const char* variable, const char* value) {
   return false; 
 }
 
-bool retrieveConfigVal(const char* variable, char* value) {
+bool retrieveConfigVal(const char* variabel, char* value) {
   CfgLock lock;
-  std::string thisKey(variable);
-  int keyPos = getKeyPos(thisKey);
-  if (keyPos >= 0) {
-    strcpy(value, configs[keyPos][1].c_str()); 
+  std::string thisKey(variabel);
+  int posisiKunci = getKeyPos(thisKey);
+  if (posisiKunci >= 0) {
+    strcpy(value, configs[posisiKunci][1].c_str()); 
     return true;  
   } else {
-    value[0] = 0; // empty string
-    LOG_WRN("Key %s not set", variable);
+    value[0] = 0; // string kosong
+    LOG_WRN("Key %s not set", variabel);
   }
   return false; 
 }
 
-static bool loadVectItem(std::string_view keyValGrpLabel) {
-  // Return early if input is empty to avoid unnecessary processing.
-  if (keyValGrpLabel.empty()) {
+static bool loadVectItem(std::string_view kunciNilaiSingkatGrpKeteranganKolom) {
+  // Kembali lebih awal bila masukan kosong untuk menghindari pemrosesan yang tidak perlu.
+  if (kunciNilaiSingkatGrpKeteranganKolom.empty()) {
     return false;
   }
 
@@ -151,43 +136,43 @@ static bool loadVectItem(std::string_view keyValGrpLabel) {
   size_t start = 0;
   size_t count = 0;
   
-  // Parse tokens manually to avoid std::istringstream heap allocation overhead.
-  for (size_t i = 0; i < keyValGrpLabel.length() && count < tokens; ++i) {
-    if (keyValGrpLabel[i] == DELIM) {
-      views[count++] = keyValGrpLabel.substr(start, i - start);
+  // Urai token secara manual untuk menghindari alokasi heap oleh std::istringstream.
+  for (size_t i = 0; i < kunciNilaiSingkatGrpKeteranganKolom.length() && count < tokens; ++i) {
+    if (kunciNilaiSingkatGrpKeteranganKolom[i] == DELIM) {
+      views[count++] = kunciNilaiSingkatGrpKeteranganKolom.substr(start, i - start);
       start = i + 1;
     }
   }
   
-  // Capture the final token (handles cases with fewer than 'tokens' delimiters).
+  // Tangkap token terakhir (kasus dengan lebih sedikit daripada 'token' delimiters).
   if (count < tokens) {
-    views[count++] = keyValGrpLabel.substr(start);
+    views[count++] = kunciNilaiSingkatGrpKeteranganKolom.substr(start);
   }
 
-  // Validate that exactly the expected number of tokens were found.
+  // Validate bahwa persis jumlah token yang diharapkan ditemukan.
   if (count != tokens) {
-    LOG_ERR("Unable to parse config line, len %u", static_cast<unsigned int>(keyValGrpLabel.length()));
+    LOG_ERR("Unable to parse config line, len %u", static_cast<unsigned int>(kunciNilaiSingkatGrpKeteranganKolom.length()));
     return false;
   }
 
-  // Materialize views into owned strings for modification and storage.
+  // Materialisasi tampilan ke string yang dimiliki untuk modifikasi dan penyimpanan.
   std::string t0(views[0]);
   std::string t1(views[1]);
   std::string t2(views[2]);
   std::string t3(views[3]);
   std::string t4(views[4]);
 
-  // Remove spaces from the value token if not allowed.
+  // Hapus spasi dari tanda nilai bila tidak diijinkan.
   if (!ALLOW_SPACES) {
     t1.erase(std::remove(t1.begin(), t1.end(), ' '), t1.end());
   }
 
-  // Safely remove trailing carriage return from the label token.
+  // Hapus karakter CR yang tersisa di akhir label.
   if (!t4.empty() && t4.back() == '\r') {
     t4.pop_back();
   }
 
-  // Enforce maximum capacity limit before insertion to prevent heap exhaustion.
+  // Maksimumkan batas kapasitas maksimum sebelum memasukkan untuk mencegah kelelahan tumpukan.
   if (configs.size() >= MAX_CONFIGS) {
     LOG_ERR("Config file entries: %u exceed max: %u", 
             static_cast<unsigned int>(configs.size() + 1), 
@@ -195,7 +180,7 @@ static bool loadVectItem(std::string_view keyValGrpLabel) {
     return false;
   }
 
-  // Use move semantics to transfer ownership and avoid redundant string copies.
+  // Gunakan semantik untuk mentransfer kepemilikan dan menghindari salinan string berlebihan.
   configs.push_back({std::move(t0), std::move(t1), std::move(t2), std::move(t3), std::move(t4)});
   return true;
 }
@@ -221,63 +206,63 @@ static void stripWhitespace(std::string &s) {
 
 
 static void mergeDefaultConfigs() {
-  // compare entries that exist in built-in appConfig with configs vector containing configs.txt
-  // update entries that already exist, add any new entries, delete any obsolete entries
+  // bandingkan masukan yang ada dalam aplikasi bawaanConfig dengan vektor konfigurasi yang berisi konfigurasi.txt
+  // masukan terbarukan yang sudah ada, tambahkan masukan baru, hapus masukan yang sudah usang
   CfgLock lock;
   if (psramFound()) heap_caps_malloc_extmem_enable(MIN_RAM);
 
-  // track obsolote entries for deletion
+  // Tandai entri lama yang sudah tidak digunakan.
   std::unordered_map<std::string, size_t> index;
   index.reserve(configs.size());
   for (size_t i = 0; i < configs.size(); ++i) index[configs[i][0]] = i;
   std::vector<bool> seen(configs.size(), false);
 
-  const char *p = appConfig;
+  const char *p = konfigurasiAplikasi;
   while (*p) {
-    // read each line of appConfig in turn
-    const char *lineEnd = p;
-    while (*lineEnd && *lineEnd != '\n') ++lineEnd;
+    // membaca setiap baris aplikasi Config sebagai gilirannya
+    const char *barisAkhir = p;
+    while (*barisAkhir && *barisAkhir != '\n') ++barisAkhir;
     const char *b = p;
-    const char *e = lineEnd;
+    const char *e = barisAkhir;
     while (b < e && std::isspace((unsigned char)*b)) ++b;
     while (e > b && std::isspace((unsigned char)*(e - 1))) --e;
     if (b < e) {
-      // valid appConfig line
+      // baris konfigurasiAplikasi yang valid
       Entry fields = splitRange(b, e);
       if (fields.size() >= 2) {
         auto it = index.find(fields[0]);
         if (it != index.end()) {
-          // Existing key: overwrite all fields except the existing value
-          Entry &old = configs[it->second];
-          if (old.size() > 1 && !old[1].empty()) fields[1] = std::move(old[1]); // retain old value if present
-          else if (!ALLOW_SPACES) stripWhitespace(fields[1]); // use new value if no old value defined
-          old = std::move(fields);
+          // Kunci yang telah ada: menimpa semua ruas kecuali nilai yang ada
+          Entry &lama = configs[it->second];
+          if (lama.size() > 1 && !lama[1].empty()) fields[1] = std::move(lama[1]); // pertahankan nilai lama bila ada
+          else if (!ALLOW_SPACES) stripWhitespace(fields[1]); // gunakan nilai baru jika tidak ada nilai lama didefinisikan
+          lama = std::move(fields);
           seen[it->second] = true;
         } else {
-          // New key - add
+          // Kunci baru - tambah
           if (!ALLOW_SPACES) stripWhitespace(fields[1]);
-          std::string key = fields[0];            // copy before the move
+          std::string key = fields[0];            // salin sebelum pindah
           configs.push_back(std::move(fields));
           seen.push_back(true);
           index.emplace(std::move(key), configs.size() - 1);
         }
       }
     }
-    p = *lineEnd ? lineEnd + 1 : lineEnd;
+    p = *barisAkhir ? barisAkhir + 1 : barisAkhir;
   }
 
-  // delete obsolete entries
-  size_t out = 0;
+  // hapus entri yang sudah ditinggalkan
+  size_t keluar = 0;
   for (size_t i = 0; i < configs.size(); ++i) {
     if (seen[i]) {
-      if (out != i) configs[out] = std::move(configs[i]);
-      ++out;
+      if (keluar != i) configs[keluar] = std::move(configs[i]);
+      ++keluar;
     }
   }
-  configs.resize(out);
+  configs.resize(keluar);
   configs.shrink_to_fit();
 
-  // sort and save updated vector to configs file
+  // urutkan dan simpan vektor diperbarui ke berkas konfigurasi
   std::sort(configs.begin(), configs.end(), [] (
     const std::vector<std::string> &a, const std::vector<std::string> &b) {
     return a[0] < b[0];}
@@ -289,51 +274,51 @@ static void mergeDefaultConfigs() {
 static void saveConfigVect() {
   CfgLock lock;
   File file = STORAGE.open(CONFIG_FILE_PATH, FILE_WRITE);
-  char configLine[FILE_NAME_LEN + 101];
-  int cfgCnt = 0;
+  char barisKonfigurasi[FILE_NAME_LEN + 101];
+  int setelanHitung = 0;
   if (!file) LOG_WRN("Failed to save to configs file");
   else {
     sort(configs.begin(), configs.end());
-    configs.erase(unique(configs.begin(), configs.end()), configs.end()); // remove any dups
-    for (const auto& row: configs) {
-      // recreate config file with updated content
-      if ((row[0].length() >= 5 && row[0].compare(row[0].length() - 5, 5, "_Pass") == 0))
-        // replace passwords with asterisks
-        snprintf(configLine, FILE_NAME_LEN + 100, "%s%c%.*s%c%s%c%s%c%s\n", row[0].c_str(), DELIM, (int)row[1].length(), FILLSTAR, DELIM, row[2].c_str(), DELIM, row[3].c_str(), DELIM, row[4].c_str());
-      else snprintf(configLine, FILE_NAME_LEN + 100, "%s%c%s%c%s%c%s%c%s\n", row[0].c_str(), DELIM, row[1].c_str(), DELIM, row[2].c_str(), DELIM, row[3].c_str(), DELIM, row[4].c_str());
-      file.write((uint8_t*)configLine, strlen(configLine));
-      cfgCnt++;
+    configs.erase(unique(configs.begin(), configs.end()), configs.end()); // hapus semua dups
+    for (const auto& barisData: configs) {
+      // berkas konfigurasi ulang dengan isi yang diperbarui
+      if ((barisData[0].length() >= 5 && barisData[0].compare(barisData[0].length() - 5, 5, "_Pass") == 0))
+        // ganti sandi dengan tanda bintang
+        snprintf(barisKonfigurasi, FILE_NAME_LEN + 100, "%s%c%.*s%c%s%c%s%c%s\n", barisData[0].c_str(), DELIM, (int)barisData[1].length(), FILLSTAR, DELIM, barisData[2].c_str(), DELIM, barisData[3].c_str(), DELIM, barisData[4].c_str());
+      else snprintf(barisKonfigurasi, FILE_NAME_LEN + 100, "%s%c%s%c%s%c%s%c%s\n", barisData[0].c_str(), DELIM, barisData[1].c_str(), DELIM, barisData[2].c_str(), DELIM, barisData[3].c_str(), DELIM, barisData[4].c_str());
+      file.write((uint8_t*)barisKonfigurasi, strlen(barisKonfigurasi));
+      setelanHitung++;
     }
-    LOG_ALT("Config file saved %d entries", cfgCnt);
+    LOG_ALT("Config file saved %d entries", setelanHitung);
   }
   file.close();
 }
 
 static bool loadConfigVect() {
-  // force config vector into psram if available
+  // paksa vektor konfigurasi ke psram jika tersedia
   if (psramFound()) heap_caps_malloc_extmem_enable(MIN_RAM); 
   configs.reserve(MAX_CONFIGS);
-  // extract each config line from file
+  // ekstrak setiap baris konfigurasi dari berkas
   File file = STORAGE.open(CONFIG_FILE_PATH, FILE_READ);
-  bool res = true;
+  bool hasilOperasi = true;
   while (file.available()) {
-    String configLineStr = file.readStringUntil('\n');
-    if (configLineStr.length()) res = loadVectItem(configLineStr.c_str());
-    if (!res) break;
+    String konfigurasiBarisTeks = file.readStringUntil('\n');
+    if (konfigurasiBarisTeks.length()) hasilOperasi = loadVectItem(konfigurasiBarisTeks.c_str());
+    if (!hasilOperasi) break;
   } 
-  // sort vector by key (element 0 in row)
+  // urutkan vektor per kunci (elemen 0 dalam baris)
   std::sort(configs.begin(), configs.end(), [] (
     const std::vector<std::string> &a, const std::vector<std::string> &b) {
     return a[0] < b[0];}
   );
-  // return malloc to default 
+  // kembalikan malloc ke default 
   if (psramFound()) heap_caps_malloc_extmem_enable(MAX_RAM);
   file.close();
   return true;
 }
 
 static bool savePrefs(bool retain = true) {
-  // use preferences for passwords
+  // gunakan preferensi untuk kata sandi
   if (!prefs.begin(APP_NAME, false)) {  
     LOG_WRN("Failed to save preferences");
     return false;
@@ -354,7 +339,7 @@ static bool savePrefs(bool retain = true) {
   prefs.putString("SMTP_Pass", SMTP_Pass);
 #endif
 #if INCLUDE_MQTT
-  prefs.putString("mqtt_user_Pass", mqtt_user_Pass);
+  prefs.putString("mqtt_user_Pass", mqtt_Pengguna_Sandi);
 #endif
 #if INCLUDE_RTSP
   prefs.putString("RTSP_Pass", RTSP_Pass);
@@ -365,19 +350,19 @@ static bool savePrefs(bool retain = true) {
 }
 
 static bool loadPrefs() {
-  // use preferences for passwords
+  // gunakan preferensi untuk kata sandi
   if (!prefs.begin(APP_NAME, false)) {  
-    savePrefs(); // if prefs do not yet exist
+    savePrefs(); // jika prefs belum ada
     return false;
   }
   if (!strlen(ST_SSID)) {
-     // first call only after instal
-    prefs.getString("ST_SSID", ST_SSID, MAX_PWD_LEN); // max 15 chars
+     // panggilan pertama hanya setelah instal
+    prefs.getString("ST_SSID", ST_SSID, MAX_PWD_LEN); // maksimum 15 karakter
     updateConfigVect("ST_SSID", ST_SSID);
   } 
 
   prefs.getString("ST_Pass", ST_Pass, MAX_PWD_LEN);
-  updateConfigVect("ST_Pass", ST_Pass); // stored masked (see updateConfigVect)
+  updateConfigVect("ST_Pass", ST_Pass); // bertopeng tersimpan (lihat updateConfigVect)
   prefs.getString("AP_Pass", AP_Pass, MAX_PWD_LEN);
   prefs.getString("Auth_Pass", Auth_Pass, MAX_PWD_LEN); 
 #if INCLUDE_FTP_HFS
@@ -387,7 +372,7 @@ static bool loadPrefs() {
   prefs.getString("SMTP_Pass", SMTP_Pass, MAX_PWD_LEN);
 #endif
 #if INCLUDE_MQTT
-  prefs.getString("mqtt_user_Pass", mqtt_user_Pass, MAX_PWD_LEN);
+  prefs.getString("mqtt_user_Pass", mqtt_Pengguna_Sandi, MAX_PWD_LEN);
 #endif
 #if INCLUDE_RTSP
   prefs.getString("RTSP_Pass", RTSP_Pass, MAX_PWD_LEN);
@@ -396,7 +381,7 @@ static bool loadPrefs() {
   return true;
 }
 
-// Add compile-time MurmurHash3 function for safe string switching.
+// Tambahkan fungsi MurmurHash3 kompilasi untuk pergantian string aman.
 static constexpr uint32_t murmur3_scramble(uint32_t k) {
     k *= 0xcc9e2d51u;
     k = (k << 15u) | (k >> 17u);
@@ -405,17 +390,17 @@ static constexpr uint32_t murmur3_scramble(uint32_t k) {
 }
 
 static constexpr uint32_t murmur3_32(const char* str) {
-    uint32_t h = 0x9747b28cu; // Standard seed
+    uint32_t h = 0x9747b28cu; // Biji standar
     uint32_t k = 0u;
     uint32_t len = 0u;
     
-    // Calculate string length at compile time.
+    // Hitung panjang string pada waktu kompilasi.
     while (str[len] != '\0') {
         len++;
     }
 
     uint32_t i = 0u;
-    // Process 4-byte blocks.
+    // Proses 4-byte blok.
     for (; i + 4u <= len; i += 4u) {
         k = (uint32_t)str[i] | ((uint32_t)str[i + 1u] << 8u) | 
             ((uint32_t)str[i + 2u] << 16u) | ((uint32_t)str[i + 3u] << 24u);
@@ -424,18 +409,18 @@ static constexpr uint32_t murmur3_32(const char* str) {
         h = h * 5u + 0xe6546b64u;
     }
 
-    // Process remaining bytes.
+    // Proses sisa byte.
     k = 0u;
-    uint32_t rem = len & 3u;
-    if (rem >= 3u) k ^= (uint32_t)str[i + 2u] << 16u;
-    if (rem >= 2u) k ^= (uint32_t)str[i + 1u] << 8u;
-    if (rem >= 1u) {
+    uint32_t sisa = len & 3u;
+    if (sisa >= 3u) k ^= (uint32_t)str[i + 2u] << 16u;
+    if (sisa >= 2u) k ^= (uint32_t)str[i + 1u] << 8u;
+    if (sisa >= 1u) {
         k ^= (uint32_t)str[i];
         k = murmur3_scramble(k);
         h ^= k;
     }
 
-    // Mix final hash value.
+    // Nilai hash akhir campuran.
     h ^= len;
     h ^= h >> 16u;
     h *= 0x85ebca6bu;
@@ -446,42 +431,42 @@ static constexpr uint32_t murmur3_32(const char* str) {
     return h;
 }
 
-void updateStatus(const char* variable, const char* _value, bool fromUser) {
-  // called from controlHandler() to update app status from changes made on browser
-  // or from loadConfig() to update app status from stored preferences
+void updateStatus(const char* variabel, const char* _value, bool dariPengguna) {
+  // Dipanggil oleh controlHandler() saat pengguna mengubah pengaturan di peramban
+  // atau oleh loadConfig() untuk menerapkan preferensi tersimpan
   
-  // Defensive programming: prevent null pointer dereference
-  if (variable == nullptr || _value == nullptr) {
+  // Pemrograman defensif: mencegah dereferensi penunjuk kosong
+  if (variabel == nullptr || _value == nullptr) {
     return;
   }
 
-  bool res = true;
+  bool hasilOperasi = true;
   char value[IN_FILE_NAME_LEN];
   strncpy(value, _value, sizeof(value));
-  value[sizeof(value) - 1] = '\0'; // DEFECT FIX: Ensure null-termination
+  value[sizeof(value) - 1] = '\0'; // DEFECT FIX: Pastikan null-terminasi
 
 #if INCLUDE_MQTT
-  if (mqtt_active) {
-    // +2 for '=' and null terminator, preventing potential silent truncation
-    char buff[(IN_FILE_NAME_LEN * 2) + 2];
-    snprintf(buff, sizeof(buff), "%s=%s", variable, value);
-    mqttPublishPath("state", buff);
+  if (mqtt_Aktif) {
+    // +2 untuk '=' dan terminator null, mencegah potensi diam terpotong
+    char tampungan[(IN_FILE_NAME_LEN * 2) + 2];
+    snprintf(tampungan, sizeof(tampungan), "%s=%s", variabel, value);
+    mqttPublishPath("state", tampungan);
   }
 #endif
 
-  int intVal = 0;
+  int bulatNilaiSingkat = 0;
   const char* start = value;
   
-  // Use std::from_chars for safe, locale-independent string-to-int conversion.
-  // It stops at the first invalid character or the end of the buffer.
-  std::from_chars(start, value + sizeof(value), intVal);
+  // Urai bilangan dengan std::from_chars.
+  // Ini berhenti pada karakter pertama yang tidak valid atau akhir dari penyangga.
+  std::from_chars(start, value + sizeof(value), bulatNilaiSingkat);
 
-  // Runtime hash of the variable name determines the action.
-  // The constexpr murmur3_32 function guarantees compile-time evaluation of these case labels.
-  switch (murmur3_32(variable)) {
+  // Hash waktu jalan dari nama variabel menentukan aksi.
+  // Fungsi constexpr murmur3_32 menghitung nilai setiap cabang saat kompilasi.
+  switch (murmur3_32(variabel)) {
     case murmur3_32("hostName"):
-      strncpy(hostName, value, MAX_HOST_LEN - 1);
-      hostName[MAX_HOST_LEN - 1] = '\0';
+      strncpy(namaHost, value, MAX_HOST_LEN - 1);
+      namaHost[MAX_HOST_LEN - 1] = '\0';
       break;
     case murmur3_32("ST_SSID"):
       strncpy(ST_SSID, value, MAX_HOST_LEN - 1);
@@ -516,13 +501,13 @@ void updateStatus(const char* variable, const char* _value, bool fromUser) {
     case murmur3_32("Auth_Name"):
       strncpy(Auth_Name, value, MAX_HOST_LEN - 1);
       Auth_Name[MAX_HOST_LEN - 1] = '\0';
-      updateAuthCache(); // Immediately update the cached credentials
+      updateAuthCache(); // Segera perbarui kredensial cache
       break;
     case murmur3_32("Auth_Pass"):
       if (value[0] != '*') {
         strncpy(Auth_Pass, value, MAX_PWD_LEN - 1);
         Auth_Pass[MAX_PWD_LEN - 1] = '\0';
-        updateAuthCache(); // Immediately update the cached credentials
+        updateAuthCache(); // Segera perbarui kredensial cache
       }
       break;
     case murmur3_32("AP_ip"):
@@ -548,49 +533,49 @@ void updateStatus(const char* variable, const char* _value, bool fromUser) {
       }
       break;
     case murmur3_32("allowAP"):
-      allowAP = (intVal != 0);
+      izinkanAP = (bulatNilaiSingkat != 0);
       break;
     case murmur3_32("useHttps"):
-      useHttps = (intVal != 0);
+      gunakanHttps = (bulatNilaiSingkat != 0);
       break;
     case murmur3_32("useSecure"):
-      useSecure = (intVal != 0);
+      gunakanAman = (bulatNilaiSingkat != 0);
       break;
     case murmur3_32("doGetExtIP"):
-      doGetExtIP = (intVal != 0);
+      jalankanAmbilLuarIP = (bulatNilaiSingkat != 0);
       break;
     case murmur3_32("netMode"):
-      netMode = intVal;
+      jaringanMode = bulatNilaiSingkat;
       break;
     case murmur3_32("ethCS"):
-      ethCS = intVal;
+      ethCS = bulatNilaiSingkat;
       break;
     case murmur3_32("ethInt"):
-      ethInt = intVal;
+      ethBulat = bulatNilaiSingkat;
       break;
     case murmur3_32("ethRst"):
-      ethRst = intVal;
+      ethRst = bulatNilaiSingkat;
       break;
     case murmur3_32("ethSclk"):
-      ethSclk = intVal;
+      ethSclk = bulatNilaiSingkat;
       break;
     case murmur3_32("ethMiso"):
-      ethMiso = intVal;
+      ethMiso = bulatNilaiSingkat;
       break;
     case murmur3_32("ethMosi"):
-      ethMosi = intVal;
+      ethMosi = bulatNilaiSingkat;
       break;
     case murmur3_32("extIP"):
-      strncpy(extIP, value, MAX_IP_LEN - 1);
-      extIP[MAX_IP_LEN - 1] = '\0';
+      strncpy(luarIP, value, MAX_IP_LEN - 1);
+      luarIP[MAX_IP_LEN - 1] = '\0';
       break;
 
 #if INCLUDE_TGRAM
     case murmur3_32("tgramUse"):
-      tgramUse = (intVal != 0);
-      if (tgramUse) {
+      tgramGunakan = (bulatNilaiSingkat != 0);
+      if (tgramGunakan) {
 #if INCLUDE_SMTP
-        smtpUse = false;
+        smtpGunakan = false;
 #endif
         updateConfigVect("smtpUse", "0");
       }
@@ -607,15 +592,15 @@ void updateStatus(const char* variable, const char* _value, bool fromUser) {
 
 #if INCLUDE_FTP_HFS
     case murmur3_32("fsServer"):
-      strncpy(fsServer, value, MAX_HOST_LEN - 1);
-      fsServer[MAX_HOST_LEN - 1] = '\0';
+      strncpy(fsPeladen, value, MAX_HOST_LEN - 1);
+      fsPeladen[MAX_HOST_LEN - 1] = '\0';
       break;
     case murmur3_32("fsPort"):
-      fsPort = intVal;
+      fsPort = bulatNilaiSingkat;
       break;
     case murmur3_32("ftpUser"):
-      strncpy(ftpUser, value, MAX_HOST_LEN - 1);
-      ftpUser[MAX_HOST_LEN - 1] = '\0';
+      strncpy(ftpPengguna, value, MAX_HOST_LEN - 1);
+      ftpPengguna[MAX_HOST_LEN - 1] = '\0';
       break;
     case murmur3_32("FS_Pass"):
       if (value[0] != '*') {
@@ -628,25 +613,25 @@ void updateStatus(const char* variable, const char* _value, bool fromUser) {
       fsWd[FILE_NAME_LEN - 1] = '\0';
       break;
     case murmur3_32("fsUse"):
-      fsUse = (intVal != 0);
+      fsGunakan = (bulatNilaiSingkat != 0);
       break;
     case murmur3_32("autoUpload"):
-      autoUpload = (intVal != 0);
+      otomatisUnggah = (bulatNilaiSingkat != 0);
       break;
     case murmur3_32("deleteAfter"):
-      deleteAfter = (intVal != 0);
+      hapusSetelah = (bulatNilaiSingkat != 0);
       break;
     case murmur3_32("useFtps"):
-      useFtps = (intVal != 0);
+      gunakanFtps = (bulatNilaiSingkat != 0);
       break;
 #endif
 
 #if INCLUDE_SMTP
     case murmur3_32("smtpUse"):
-      smtpUse = (intVal != 0);
-      if (smtpUse) {
+      smtpGunakan = (bulatNilaiSingkat != 0);
+      if (smtpGunakan) {
 #if INCLUDE_TGRAM
-        tgramUse = false;
+        tgramGunakan = false;
 #endif
         updateConfigVect("tgramUse", "0");
       }
@@ -656,12 +641,12 @@ void updateStatus(const char* variable, const char* _value, bool fromUser) {
       smtp_login[MAX_HOST_LEN - 1] = '\0';
       break;
     case murmur3_32("smtp_server"):
-      strncpy(smtp_server, value, MAX_HOST_LEN - 1);
-      smtp_server[MAX_HOST_LEN - 1] = '\0';
+      strncpy(smtp_Peladen, value, MAX_HOST_LEN - 1);
+      smtp_Peladen[MAX_HOST_LEN - 1] = '\0';
       break;
     case murmur3_32("smtp_email"):
-      strncpy(smtp_email, value, MAX_HOST_LEN - 1);
-      smtp_email[MAX_HOST_LEN - 1] = '\0';
+      strncpy(smtp_Surel, value, MAX_HOST_LEN - 1);
+      smtp_Surel[MAX_HOST_LEN - 1] = '\0';
       break;
     case murmur3_32("SMTP_Pass"):
       if (value[0] != '*') {
@@ -670,42 +655,42 @@ void updateStatus(const char* variable, const char* _value, bool fromUser) {
       }
       break;
     case murmur3_32("smtp_port"):
-      smtp_port = intVal;
+      smtp_port = bulatNilaiSingkat;
       break;
     case murmur3_32("smtpMaxEmails"):
-      alertMax = intVal;
+      maksimumPeringatan = bulatNilaiSingkat;
       break;
 #endif
 
 #if INCLUDE_MQTT
     case murmur3_32("mqtt_active"):
-      mqtt_active = (intVal != 0);
-      if (!mqtt_active) {
+      mqtt_Aktif = (bulatNilaiSingkat != 0);
+      if (!mqtt_Aktif) {
         stopMqttClient();
       }
       break;
     case murmur3_32("mqtt_broker"):
-      strncpy(mqtt_broker, value, MAX_HOST_LEN - 1);
-      mqtt_broker[MAX_HOST_LEN - 1] = '\0';
+      strncpy(mqtt_Perantara, value, MAX_HOST_LEN - 1);
+      mqtt_Perantara[MAX_HOST_LEN - 1] = '\0';
       break;
     case murmur3_32("mqtt_port"):
-      // DEFECT MITIGATION: Original code lacked guaranteed null-termination.
+      // Kode asli kurang dijamin akan gagal.
       strncpy(mqtt_port, value, 5);
       mqtt_port[4] = '\0'; 
       break;
     case murmur3_32("mqtt_user"):
-      strncpy(mqtt_user, value, MAX_HOST_LEN - 1);
-      mqtt_user[MAX_HOST_LEN - 1] = '\0';
+      strncpy(mqtt_Pengguna, value, MAX_HOST_LEN - 1);
+      mqtt_Pengguna[MAX_HOST_LEN - 1] = '\0';
       break;
     case murmur3_32("mqtt_user_Pass"):
       if (value[0] != '*') {
-        strncpy(mqtt_user_Pass, value, MAX_PWD_LEN - 1);
-        mqtt_user_Pass[MAX_PWD_LEN - 1] = '\0';
+        strncpy(mqtt_Pengguna_Sandi, value, MAX_PWD_LEN - 1);
+        mqtt_Pengguna_Sandi[MAX_PWD_LEN - 1] = '\0';
       }
       break;
     case murmur3_32("mqtt_topic_prefix"):
-      strncpy(mqtt_topic_prefix, value, (FILE_NAME_LEN / 2) - 1);
-      mqtt_topic_prefix[(FILE_NAME_LEN / 2) - 1] = '\0';
+      strncpy(mqtt_Topik_Awalan, value, (FILE_NAME_LEN / 2) - 1);
+      mqtt_Topik_Awalan[(FILE_NAME_LEN / 2) - 1] = '\0';
       break;
 #endif
 
@@ -721,143 +706,143 @@ void updateStatus(const char* variable, const char* _value, bool fromUser) {
       }
       break;
     case murmur3_32("rtsp00Video"):
-      rtspVideo = streamVid = (intVal != 0);
+      rtspVideo = gambarSiaran = (bulatNilaiSingkat != 0);
       break;
     case murmur3_32("rtsp01Audio"):
-      rtspAudio = streamAud = (intVal != 0);
+      audioRtsp = suaraSiaran = (bulatNilaiSingkat != 0);
       break;
     case murmur3_32("rtsp02Subtitles"):
-      rtspSubtitles = streamSrt = (intVal != 0);
+      takarirRtsp = srtSiaran = (bulatNilaiSingkat != 0);
       break;
     case murmur3_32("rtsp03Port"):
-      rtspPort = intVal;
+      rtspPort = bulatNilaiSingkat;
       break;
     case murmur3_32("rtsp04VideoPort"):
-      rtpVideoPort = intVal;
+      rtpVideoPort = bulatNilaiSingkat;
       break;
     case murmur3_32("rtsp05AudioPort"):
-      rtpAudioPort = intVal;
+      rtpAudioPort = bulatNilaiSingkat;
       break;
     case murmur3_32("rtsp06SubtitlesPort"):
-      rtpSubtitlesPort = intVal;
+      rtpSubtitlesPort = bulatNilaiSingkat;
       break;
     case murmur3_32("rtsp07Ip"):
       strncpy(RTP_ip, value, MAX_IP_LEN - 1);
       RTP_ip[MAX_IP_LEN - 1] = '\0';
       break;
     case murmur3_32("rtsp08MaxC"):
-      rtspMaxClients = intVal;
+      rtspMaksimumKlienTotal = bulatNilaiSingkat;
       break;
     case murmur3_32("rtsp09TTL"):
-      rtpTTL = intVal;
+      rtpTTL = bulatNilaiSingkat;
       break;
 #endif
 
-    // Other settings
+    // Pengaturan lain
     case murmur3_32("clockUTC"):
-      syncToBrowser((uint32_t)intVal);
+      syncToBrowser((uint32_t)bulatNilaiSingkat);
       break;
     case murmur3_32("timezone"):
       strncpy(timezone, value, FILE_NAME_LEN - 1);
       timezone[FILE_NAME_LEN - 1] = '\0';
       break;
     case murmur3_32("ntpServer"):
-      strncpy(ntpServer, value, FILE_NAME_LEN - 1);
-      ntpServer[FILE_NAME_LEN - 1] = '\0';
+      strncpy(ntpPeladen, value, FILE_NAME_LEN - 1);
+      ntpPeladen[FILE_NAME_LEN - 1] = '\0';
       break;
     case murmur3_32("alarmHour"):
-      alarmHour = (uint8_t)intVal;
+      jamAlarm = (uint8_t)bulatNilaiSingkat;
       break;
     case murmur3_32("sdMinCardFreeSpace"):
-      sdMinCardFreeSpace = intVal;
+      sdMinimumKartuBebasRuang = bulatNilaiSingkat;
       break;
     case murmur3_32("sdFreeSpaceMode"):
-      sdFreeSpaceMode = intVal;
+      sdBebasRuangMode = bulatNilaiSingkat;
       break;
     case murmur3_32("responseTimeoutSecs"):
-      responseTimeoutSecs = intVal;
+      responsBatasWaktuDetik = bulatNilaiSingkat;
       break;
     case murmur3_32("wifiTimeoutSecs"):
-      wifiTimeoutSecs = intVal;
+      wifiBatasWaktuDetik = bulatNilaiSingkat;
       break;
     case murmur3_32("wifiPower"):
-      wifiPower = (bool)intVal;
+      dayaWifi = (bool)bulatNilaiSingkat;
       break;
     case murmur3_32("usePing"):
-      usePing = (intVal != 0);
+      gunakanPing = (bulatNilaiSingkat != 0);
       break;
     case murmur3_32("dbgVerbose"):
-      dbgVerbose = (intVal != 0);
+      dbgVerbose = (bulatNilaiSingkat != 0);
       Serial.setDebugOutput(dbgVerbose);
       break;
     case murmur3_32("logType"):
-      logType = intVal;
+      jenisLog = bulatNilaiSingkat;
       remote_log_init();
       break;
     case murmur3_32("sdLog"):
-      sdLog = (intVal != 0);
+      sdLog = (bulatNilaiSingkat != 0);
       remote_log_init();
       break;
     case murmur3_32("refreshVal"):
-      refreshVal = intVal;
+      segarkanNilaiSingkat = bulatNilaiSingkat;
       break;
     case murmur3_32("formatIfMountFailed"):
-      formatIfMountFailed = (intVal != 0);
+      formatIfKaitkanGagal = (bulatNilaiSingkat != 0);
       break;
     case murmur3_32("resetLog"):
       reset_log();
       break;
     case murmur3_32("clear"):
-      savePrefs(false); // /control?clear=1
+      savePrefs(false); // /kontrol?jelas=1
       break;
     case murmur3_32("deldata"):
-      if (intVal != 0) {
-        deleteFolderOrFile(DATA_DIR); // entire folder
+      if (bulatNilaiSingkat != 0) {
+        deleteFolderOrFile(DATA_DIR); // seluruh folder
       } else {
-        // manually specified file, eg control?deldata=favicon.ico
-        char delFile[FILE_NAME_LEN];
-        int dlen = snprintf(delFile, FILE_NAME_LEN, "%s/%s", DATA_DIR, value);
-        // DEFECT FIX: snprintf returns length excluding null terminator. 
-        // If dlen >= FILE_NAME_LEN, the string was truncated and lacks null-termination.
+        // berkas yang ditentukan secara manual, eg kontrol?deldata=favicon.ico
+        char delBerkas[FILE_NAME_LEN];
+        int dlen = snprintf(delBerkas, FILE_NAME_LEN, "%s/%s", DATA_DIR, value);
+        // DEFECT FIX: snprintf mengembalikan panjang dari termasuk null terminator. 
+        // Jika panjang mencapai FILE_NAME_LEN, teks terpotong tanpa penutup NUL.
         if (dlen >= FILE_NAME_LEN) {
           LOG_WRN("File name %s too long", value);
         } else {
-          deleteFolderOrFile(delFile);
+          deleteFolderOrFile(delBerkas);
         }
       }
-      // Preserved original behavior: restart occurs regardless of truncation warning
+      // Perilaku asli yang dijaga: dijalankan ulang terjadi tanpa peduli peringatan potong
       doRestart("user requested restart after data deletion");
       break;
     case murmur3_32("showsys"):
       showSys();
       break;
     case murmur3_32("save"):
-      if (intVal != 0) {
+      if (bulatNilaiSingkat != 0) {
         savePrefs();
       }
       saveConfigVect();
       break;
 
     default:
-      res = updateAppStatus(variable, value, fromUser);
-      if (!res) {
-        if (fromUser) {
-          updateConfigVect(variable, value); // in case value previously set in different compilation state
-          LOG_WRN("Unable to use %s as required cpp file not included", variable);
+      hasilOperasi = updateAppStatus(variabel, value, dariPengguna);
+      if (!hasilOperasi) {
+        if (dariPengguna) {
+          updateConfigVect(variabel, value); // dalam nilai case sebelumnya diset dalam kondisi kompilasi berbeda
+          LOG_WRN("Unable to use %s as required cpp file not included", variabel);
         } else {
-          LOG_VRB("Unrecognised config: %s", variable);
+          LOG_VRB("Unrecognised config: %s", variabel);
         }
       }
       break;
   }
 
-  if (res) {
-    updateConfigVect(variable, value);
+  if (hasilOperasi) {
+    updateConfigVect(variabel, value);
   }
 }
 
-// JSON is built with bounds and escaping. Unbounded sprintf of ~60 user supplied
-// values (and quotes inside them) could overrun the 4 KB buffer or produce invalid JSON.
+// JSON dibangun dengan batas dan melarikan diri. Pelari tak terbatas dari ~60 pengguna yang diberikan
+// nilai (dan kutipan di dalamnya) dapat menyerbu 4 penyangga KB atau menghasilkan JSON yang tidak valid.
 static char* jsonEsc(char* p, char* end, const char* s) {
   while (*s && p < end - 6) {
     unsigned char c = (unsigned char)*s++;
@@ -878,38 +863,38 @@ static char* jsonFmt(char* p, char* end, const char* fmt, ...) {
   return (n >= end - p) ? end : p + n;
 }
 
-static char* jsonPair(char* p, char* end, const char* key, const char* val) {
+static char* jsonPair(char* p, char* end, const char* key, const char* nilaiSingkat) {
   p = jsonFmt(p, end, "\"%s\":\"", key);
-  p = jsonEsc(p, end, val);
+  p = jsonEsc(p, end, nilaiSingkat);
   return jsonFmt(p, end, "\",");
 }
 
 void buildJsonString(uint8_t filter) {
-  // called from statusHandler() to build json string with current status to return to browser
+  // statusHandler() meminta status terkini dalam bentuk JSON untuk peramban
   CfgLock lock;
-  char* p = jsonBuff;
-  char* end = jsonBuff + JSON_BUFF_LEN - 2; // room for closing '}' and terminator
+  char* p = tampunganJson;
+  char* end = tampunganJson + JSON_BUFF_LEN - 2; // Sisakan ruang bagi kurung kurawal penutup dan NUL
   *p++ = '{';
   if (filter < 2) {
-    // build json string for main page refresh
+    // buat string json untuk penyegaran halaman utama
     p = buildAppJsonString((bool)filter);
     p = jsonFmt(p, end, "\"cfgGroup\":\"-1\",");
-    // generic footer
-    currEpoch = getEpoch();
-    p = jsonFmt(p, end, "\"clockUTC\":\"%lu\",", (uint32_t)currEpoch);
-    char timeBuff[20];
-    strftime(timeBuff, 20, "%Y-%m-%d %H:%M:%S", localtime(&currEpoch));
-    p = jsonFmt(p, end, "\"clock\":\"%s\",", timeBuff);
-    formatElapsedTime(timeBuff, millis()); // rolls over after 49.7 days due to max uint32
-    p = jsonFmt(p, end, "\"up_time\":\"%s\",", timeBuff);
+    // kaki umum
+    epokKini = getEpoch();
+    p = jsonFmt(p, end, "\"clockUTC\":\"%lu\",", (uint32_t)epokKini);
+    char waktuTampungan[20];
+    strftime(waktuTampungan, 20, "%Y-%m-%d %H:%M:%S", localtime(&epokKini));
+    p = jsonFmt(p, end, "\"clock\":\"%s\",", waktuTampungan);
+    formatElapsedTime(waktuTampungan, millis()); // rolls over setelah 49,7 hari karena uint32 maksimal
+    p = jsonFmt(p, end, "\"up_time\":\"%s\",", waktuTampungan);
     p = jsonFmt(p, end, "\"free_heap\":\"%s\",", fmtSize(ESP.getFreeHeap()));
     p = jsonFmt(p, end, "\"wifi_rssi\":\"%i dBm\",", netRSSI() );
     if (!filter) {
-      // populate first part of json string from config vect
-      for (const auto& row : configs)
-        if (!isPassKey(row[0])) p = jsonPair(p, end, row[0].c_str(), row[1].c_str());
-      p = jsonFmt(p, end, "\"logType\":\"%d\",", logType);
-      // passwords stored in prefs on NVS
+      // populasi bagian pertama dari string json dari konfigurasi vect
+      for (const auto& barisData : configs)
+        if (!isPassKey(barisData[0])) p = jsonPair(p, end, barisData[0].c_str(), barisData[1].c_str());
+      p = jsonFmt(p, end, "\"logType\":\"%d\",", jenisLog);
+      // sandi tersimpan dalam prefs pada NVS
       p = jsonFmt(p, end, "\"ST_Pass\":\"%.*s\",", strlen(ST_Pass), FILLSTAR);
       p = jsonFmt(p, end, "\"AP_Pass\":\"%.*s\",", strlen(AP_Pass), FILLSTAR);
       p = jsonFmt(p, end, "\"Auth_Pass\":\"%.*s\",", strlen(Auth_Pass), FILLSTAR);
@@ -920,66 +905,66 @@ void buildJsonString(uint8_t filter) {
       p = jsonFmt(p, end, "\"SMTP_Pass\":\"%.*s\",", strlen(SMTP_Pass), FILLSTAR);
 #endif
 #if INCLUDE_MQTT
-      p = jsonFmt(p, end, "\"mqtt_user_Pass\":\"%.*s\",", strlen(mqtt_user_Pass), FILLSTAR);
+      p = jsonFmt(p, end, "\"mqtt_user_Pass\":\"%.*s\",", strlen(mqtt_Pengguna_Sandi), FILLSTAR);
 #endif
 #if INCLUDE_RTSP
       p = jsonFmt(p, end, "\"RTSP_Pass\":\"%.*s\",", strlen(RTSP_Pass), FILLSTAR);
 #endif
-      // session constants
+      // konstanta sesi
       p = jsonFmt(p, end, "\"fw_version\":\"%s\",", APP_VER);
       p = jsonFmt(p, end, "\"macAddressEfuse\":\"%012llX\",", ESP.getEfuseMac() );
       p = jsonFmt(p, end, "\"macAddressWiFi\":\"%s\",", netMacAddress() );
-      p = jsonFmt(p, end, "\"extIP\":\"%s\",", extIP);
+      p = jsonFmt(p, end, "\"extIP\":\"%s\",", luarIP);
       p = jsonFmt(p, end, "\"httpPort\":\"%u\",", HTTP_PORT);
       p = jsonFmt(p, end, "\"httpsPort\":\"%u\",", HTTPS_PORT);
       p = jsonFmt(p, end, "\"ip\":\"%s\",", formatIPstr());
     }
   } else {
-    // build json string for requested config group
+    // bangun string json untuk grup konfigurasi yang diminta
     updateAppStatus("custom", "");
-    uint8_t cfgGroup = filter - 10; // filter number is length of url query string, config group number is length of string - 10
-    p = jsonFmt(p, end, "\"cfgGroup\":\"%u\",", cfgGroup);
-    for (const auto& row : configs) {
-      if (atoi(row[2].c_str()) == cfgGroup) {
-        // for each config item, list - key:value, key:label text, key:type identifier
-        std::string val = isPassKey(row[0]) ? std::string(row[1].length(), '*') : row[1];
-        p = jsonPair(p, end, row[0].c_str(), val.c_str());
-        p = jsonFmt(p, end, "\"lab%s\":\"", row[0].c_str());
-        p = jsonEsc(p, end, row[4].c_str());
-        p = jsonFmt(p, end, "\",\"typ%s\":\"", row[0].c_str());
-        p = jsonEsc(p, end, row[3].c_str());
+    uint8_t setelanKelompok = filter - 10; // nomor filter panjang dari string query url, jumlah grup konfigurasi adalah panjang string - 10
+    p = jsonFmt(p, end, "\"cfgGroup\":\"%u\",", setelanKelompok);
+    for (const auto& barisData : configs) {
+      if (atoi(barisData[2].c_str()) == setelanKelompok) {
+        // untuk setiap item konfigurasi, daftar - kunci:nilai, kunci:label teks, kunci;tipe identifier
+        std::string nilaiSingkat = isPassKey(barisData[0]) ? std::string(barisData[1].length(), '*') : barisData[1];
+        p = jsonPair(p, end, barisData[0].c_str(), nilaiSingkat.c_str());
+        p = jsonFmt(p, end, "\"lab%s\":\"", barisData[0].c_str());
+        p = jsonEsc(p, end, barisData[4].c_str());
+        p = jsonFmt(p, end, "\",\"typ%s\":\"", barisData[0].c_str());
+        p = jsonEsc(p, end, barisData[3].c_str());
         p = jsonFmt(p, end, "\",");
       }
     }
   }
   if (p >= end) LOG_ERR("jsonBuff full, status truncated");
-  if (p > jsonBuff + 1 && *(p - 1) == ',') p--; // overwrite final comma
+  if (p > tampunganJson + 1 && *(p - 1) == ',') p--; // overwrite final koma
   *p++ = '}';
   *p = 0;
 }
 
-void initStatus(int cfgGroup, int delayVal) {
-  // update app status for given config group
-  for (const auto& row : configs) {
-    if (atoi(row[2].c_str()) == cfgGroup) updateAppStatus(row[0].c_str(), row[1].c_str());
-    delay(delayVal);
+void initStatus(int setelanKelompok, int tundaNilaiSingkat) {
+  // update status aplikasi untuk grup konfigurasi yang diberikan
+  for (const auto& barisData : configs) {
+    if (atoi(barisData[2].c_str()) == setelanKelompok) updateAppStatus(barisData[0].c_str(), barisData[1].c_str());
+    delay(tundaNilaiSingkat);
   }
 }
 
 static bool generatedDefaults() {
-  // add generated fields not in appConfig
+  // tambah daerah yang dihasilkan tidak dalam konfigurasiAplikasi
   File file = STORAGE.open(CONFIG_FILE_PATH, FILE_APPEND);
   if (file) {
-    sprintf(hostName, "%s_%012llX", APP_NAME, ESP.getEfuseMac());
-    char cfg[100];
-    sprintf(cfg, "appId~%s~99~T~na\n", APP_NAME);
-    file.write((uint8_t*)cfg, strlen(cfg));
-    sprintf(cfg, "hostName~%s~%d~T~Device host name\n", hostName, HOSTNAME_GRP);
-    file.write((uint8_t*)cfg, strlen(cfg));
-    sprintf(cfg, "AP_SSID~%s~0~T~AP SSID name\n", hostName);
-    file.write((uint8_t*)cfg, strlen(cfg));
-    sprintf(cfg, "cfgVer~%u~99~T~na\n", CFG_VER);
-    file.write((uint8_t*)cfg, strlen(cfg));
+    sprintf(namaHost, "%s_%012llX", APP_NAME, ESP.getEfuseMac());
+    char setelan[100];
+    sprintf(setelan, "appId~%s~99~T~na\n", APP_NAME);
+    file.write((uint8_t*)setelan, strlen(setelan));
+    sprintf(setelan, "hostName~%s~%d~T~Device host name\n", namaHost, HOSTNAME_GRP);
+    file.write((uint8_t*)setelan, strlen(setelan));
+    sprintf(setelan, "AP_SSID~%s~0~T~AP SSID name\n", namaHost);
+    file.write((uint8_t*)setelan, strlen(setelan));
+    sprintf(setelan, "cfgVer~%u~99~T~na\n", CFG_VER);
+    file.write((uint8_t*)setelan, strlen(setelan));
     file.close();
     return true;
   } else LOG_WRN("Failed to update file %s", CONFIG_FILE_PATH);
@@ -987,23 +972,23 @@ static bool generatedDefaults() {
 }
 
 static bool checkConfigFile() {
-  // check config file exists
+  // ada berkas konfigurasi cek
   File file;
   if (!STORAGE.exists(CONFIG_FILE_PATH)) {
-    // create new file from default in appGlobals.cpp
+    // Buat berkas baru dari konfigurasi bawaan aplikasi
     file = STORAGE.open(CONFIG_FILE_PATH, FILE_WRITE);
     if (file) {
-      // apply initial defaults
-      uint8_t* p = (uint8_t*)appConfig;
-      int cfgLen = strlen(appConfig);
-      while (cfgLen > 0) {
-        int toWrite = min(512, cfgLen);
-        file.write(p, toWrite);
-        p += toWrite;
-        cfgLen -= toWrite;
+      // terapkan awal baku
+      uint8_t* p = (uint8_t*)konfigurasiAplikasi;
+      int setelanPanjang = strlen(konfigurasiAplikasi);
+      while (setelanPanjang > 0) {
+        int keTulis = min(512, setelanPanjang);
+        file.write(p, keTulis);
+        p += keTulis;
+        setelanPanjang -= keTulis;
       }
       file.close();
-      // add generated data
+      // tambahkan data yang dihasilkan
       if (generatedDefaults()) {
         LOG_INF("Created %s from local store", CONFIG_FILE_PATH);
         return true;
@@ -1013,30 +998,30 @@ static bool checkConfigFile() {
     return false;
   }
 
-  // file exists, check if valid
-  bool goodFile = true;
+  // berkas ada, periksa bila valid
+  bool baikBerkas = true;
   file = STORAGE.open(CONFIG_FILE_PATH, FILE_READ);
   if (!file || !file.size()) {
     LOG_WRN("Failed to load file %s", CONFIG_FILE_PATH);
-    goodFile = false;
+    baikBerkas = false;
   } else {
-    // check file contents are valid
+    // periksa isi berkas yang valid
     loadConfigVect();
     delay(100);
-    retrieveConfigVal("appId", appId);
+    retrieveConfigVal("appId", idAplikasi);
 
-    if (strcmp(appId, APP_NAME)) {
-      // cleanup storage if config file for different app
-      LOG_WRN("Delete invalid %s, expected %s, got %s", CONFIG_FILE_PATH, APP_NAME, appId);
+    if (strcmp(idAplikasi, APP_NAME)) {
+      // Bersihkan penyimpanan bila berkas konfigurasi bagi aplikasi lain
+      LOG_WRN("Delete invalid %s, expected %s, got %s", CONFIG_FILE_PATH, APP_NAME, idAplikasi);
       savePrefs(false);
-      goodFile = false;
+      baikBerkas = false;
     }
-    if (goodFile) {
-      if (!retrieveConfigVal("cfgVer", appId)) {
-        goodFile = false; // obsolete config file
+    if (baikBerkas) {
+      if (!retrieveConfigVal("cfgVer", idAplikasi)) {
+        baikBerkas = false; // berkas konfigurasi usang
         LOG_WRN("Delete obsolete %s", CONFIG_FILE_PATH);
-      } else if (atoi(appId) != CFG_VER) {
-        // outdated config file, update it
+      } else if (atoi(idAplikasi) != CFG_VER) {
+        // Berkas konfigurasi usang, perbarui
         mergeDefaultConfigs();
         saveConfigVect();
         generatedDefaults();
@@ -1046,9 +1031,9 @@ static bool checkConfigFile() {
     configs.clear();
   }
   file.close();
-  if (!goodFile) {
+  if (!baikBerkas) {
 #ifdef IS_ADBLOCKER
-    // keep the user's custom block/allow list across a config reset
+    // jaga daftar custom block/allow pengguna tetap berada di konfigurasi ulang
     if (STORAGE.exists(CUSTOM_FILE_PATH)) STORAGE.rename(CUSTOM_FILE_PATH, CUSTOM_FILE_NAME);
 #endif
     deleteFolderOrFile(DATA_DIR);
@@ -1060,32 +1045,32 @@ static bool checkConfigFile() {
     }
 #endif
   }
-  return goodFile;
+  return baikBerkas;
 }
 
 bool loadConfig() {
-  // called on startup
+  // dipanggil pada startup
   LOG_INF("Load config");
-  bool res = checkConfigFile();
-  if (!res) res = checkConfigFile(); // to recreate file if deleted on first call
-  if (res) {
+  bool hasilOperasi = checkConfigFile();
+  if (!hasilOperasi) hasilOperasi = checkConfigFile(); // ke recreate berkas jika dihapus pada panggilan pertama
+  if (hasilOperasi) {
     loadConfigVect();
     //showConfigVect();
-    loadPrefs(); // overwrites any corresponding entries in config
-    // load variables from stored config vector
+    loadPrefs(); // overwrites masukan apapun yang berhubungan dalam konfigurasi
+    // variabel load dari vektor konfigurasi tersimpan
     reloadConfigs();
 #if INCLUDE_CERTS
     loadCerts();
 #else
-    if (useHttps) {
+    if (gunakanHttps) {
       LOG_WRN("Need to compile with INCLUDE_CERTS true to use HTTPS");
-      useHttps = false;
+      gunakanHttps = false;
     }
 #endif
     debugMemory("loadConfig");
     return true;
   }
-  // no config file
-  snprintf(startupFailure, SF_LEN, STARTUP_FAIL "No file: %s", CONFIG_FILE_PATH);
+  // tidak ada berkas konfigurasi
+  snprintf(awalSistemKegagalan, SF_LEN, STARTUP_FAIL "No file: %s", CONFIG_FILE_PATH);
   return false;
 }

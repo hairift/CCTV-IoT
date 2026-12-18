@@ -1,5 +1,5 @@
 
-// contributed by gemi254 and genehand
+// Dikontribusikan oleh gemi254 dan genhand
 
 #include "appGlobals.h"
 
@@ -18,254 +18,254 @@
 void sendMqttHasDiscovery();
 void sendMqttHasState();
 #endif 
-char mqtt_broker[MAX_HOST_LEN] = "";         //Mqtt server ip to connect.  
-char mqtt_port[5] = "";                      //Mqtt server port to connect.  
-char mqtt_user[MAX_HOST_LEN] = "";           //Mqtt server username.  
-char mqtt_user_Pass[MAX_PWD_LEN] = "";       //Mqtt server password.  
-char mqtt_topic_prefix[FILE_NAME_LEN / 2] = "";  //Mqtt server topic to publish payloads.  
-char image_topic[FILE_NAME_LEN] = "";  //Mqtt server topic to publish image payloads.
+char mqtt_Perantara[MAX_HOST_LEN] = "";         //Mqtt server IP untuk tersambung.  
+char mqtt_port[5] = "";                      //Port server Mqtt untuk tersambung.  
+char mqtt_Pengguna[MAX_HOST_LEN] = "";           //Nama pengguna server Mqtt.  
+char mqtt_Pengguna_Sandi[MAX_PWD_LEN] = "";       //Sandi server Mqtt.  
+char mqtt_Topik_Awalan[FILE_NAME_LEN / 2] = "";  //Topik server Mqtt untuk mempublikasikan muatan.  
+char citra_Topik[FILE_NAME_LEN] = "";  //Topik server Mqtt untuk mempublikasikan muatan gambar.
 
 #define MQTT_LWT_QOS 2
 #define MQTT_LWT_RETAIN 1
 #define MQTT_RETAIN 0
 #define MQTT_QOS 1
 
-bool mqtt_active = false;         //Is enabled
-bool mqttRunning = false;         //Is mqtt task running
-bool mqttConnected = false;       //Is connected to broker?
-esp_mqtt_client_handle_t mqtt_client = nullptr;
-TaskHandle_t mqttTaskHandle = NULL;
-static char remoteQuery[FILE_NAME_LEN * 2] = "";
-static char lwt_topic[FILE_NAME_LEN];
-static char cmd_topic[FILE_NAME_LEN];
-static int mqttTaskDelay = 0;
-static char mqttPublishTopic[FILE_NAME_LEN] = "";
+bool mqtt_Aktif = false;         //Diaktifkan
+bool berjalanMqtt = false;         //Apakah tugas mqtt berjalan
+bool terhubungMqtt = false;       //Apakah terhubung ke broker?
+esp_mqtt_client_handle_t mqtt_Klien = nullptr;
+TaskHandle_t mqttTugasPegangan = NULL;
+static char jarakJauhKueri[FILE_NAME_LEN * 2] = "";
+static char lwt_Topik[FILE_NAME_LEN];
+static char perintah_Topik[FILE_NAME_LEN];
+static int mqttTugasTunda = 0;
+static char mqttTerbitkanTopik[FILE_NAME_LEN] = "";
 
 void mqtt_client_publish(const char* topic, const char* payload){
-  if (!mqtt_client || !mqttConnected) return;
-  int id = esp_mqtt_client_publish(mqtt_client, topic, payload, strlen(payload), MQTT_QOS, MQTT_RETAIN);
+  if (!mqtt_Klien || !terhubungMqtt) return;
+  int id = esp_mqtt_client_publish(mqtt_Klien, topic, payload, strlen(payload), MQTT_QOS, MQTT_RETAIN);
   LOG_VRB("Mqtt pub, topic:%s, ID:%d, length:%i", topic, id, strlen(payload));
   LOG_VRB("Mqtt pub, payload:%s", payload);
 }
 
 void mqttPublish(const char* payload) {
-  if (!strlen(mqtt_topic_prefix)) return; //Called before load config?
-  if (!strlen(mqttPublishTopic)) snprintf(mqttPublishTopic, FILE_NAME_LEN, "%ssensor/%s/state", mqtt_topic_prefix, hostName);
-  mqtt_client_publish(mqttPublishTopic, payload);
+  if (!strlen(mqtt_Topik_Awalan)) return; //Dihubungi sebelum konfigurasi dimuat?
+  if (!strlen(mqttTerbitkanTopik)) snprintf(mqttTerbitkanTopik, FILE_NAME_LEN, "%ssensor/%s/state", mqtt_Topik_Awalan, namaHost);
+  mqtt_client_publish(mqttTerbitkanTopik, payload);
 }
 
-void mqttPublishPath(const char* suffix, const char* payload, const char *device) {
+void mqttPublishPath(const char* akhiran, const char* payload, const char *device) {
   char topic[2 * FILE_NAME_LEN];
-  if (!mqtt_topic_prefix[0]) return;
-  snprintf(topic, 2 * FILE_NAME_LEN, "%s%s/%s/%s", mqtt_topic_prefix, device, hostName, suffix);
+  if (!mqtt_Topik_Awalan[0]) return;
+  snprintf(topic, 2 * FILE_NAME_LEN, "%s%s/%s/%s", mqtt_Topik_Awalan, device, namaHost, akhiran);
   mqtt_client_publish(topic, payload);
 }
 
-static void mqtt_connected_handler(void *handler_args, esp_event_base_t base, int32_t event_id, void *event_data) {
+static void mqtt_connected_handler(void *penangan_DaftarArgumen, esp_event_base_t base, int32_t peristiwa_Id, void *peristiwa_Data) {
   LOG_INF("Mqtt connected");
-  esp_mqtt_client_publish(mqtt_client, lwt_topic, "online", 0, MQTT_LWT_QOS, MQTT_LWT_RETAIN);
-  mqttConnected = true;
-  int id = esp_mqtt_client_subscribe(mqtt_client, cmd_topic, 1);
+  esp_mqtt_client_publish(mqtt_Klien, lwt_Topik, "online", 0, MQTT_LWT_QOS, MQTT_LWT_RETAIN);
+  terhubungMqtt = true;
+  int id = esp_mqtt_client_subscribe(mqtt_Klien, perintah_Topik, 1);
   if (id == -1){
-    LOG_WRN("Mqtt failed to subscribe: %s", cmd_topic );
+    LOG_WRN("Mqtt failed to subscribe: %s", perintah_Topik );
     stopMqttClient();
     return;
   }
-  else LOG_VRB("Mqtt subscribed: %s", cmd_topic );
+  else LOG_VRB("Mqtt subscribed: %s", perintah_Topik );
 
 #if (INCLUDE_HASIO)
   sendMqttHasDiscovery();
   vTaskDelay(pdMS_TO_TICKS(1000));
   sendMqttHasState();
-  id = esp_mqtt_client_subscribe(mqtt_client, HASIO_AVAILABILITY, 1);
+  id = esp_mqtt_client_subscribe(mqtt_Klien, HASIO_AVAILABILITY, 1);
   if (id == -1){
     LOG_WRN("Mqtt failed to subscribe: %s", HASIO_AVAILABILITY );
   } else LOG_VRB("Mqtt subscribed: %s", HASIO_AVAILABILITY );
 #endif 
 }
 
-static void mqtt_disconnected_handler(void *handler_args, esp_event_base_t base, int32_t event_id, void *event_data) {
+static void mqtt_disconnected_handler(void *penangan_DaftarArgumen, esp_event_base_t base, int32_t peristiwa_Id, void *peristiwa_Data) {
   LOG_INF("Mqtt disconnect");
-  mqttConnected = false;
+  terhubungMqtt = false;
   //xTaskNotifyGive(mqttTaskHandle); //Unblock task    
 }
 
-static void mqtt_data_handler(void *handler_args, esp_event_base_t base, int32_t event_id, void *event_data) {
-  esp_mqtt_event_handle_t event = (esp_mqtt_event_handle_t)event_data;
-  LOG_VRB("Mqtt topic=%.*s ", event->topic_len, event->topic);
-  LOG_VRB("Mqtt data=%.*s ", event->data_len, event->data);
+static void mqtt_data_handler(void *penangan_DaftarArgumen, esp_event_base_t base, int32_t peristiwa_Id, void *peristiwa_Data) {
+  esp_mqtt_event_handle_t peristiwa = (esp_mqtt_event_handle_t)peristiwa_Data;
+  LOG_VRB("Mqtt topic=%.*s ", peristiwa->topic_len, peristiwa->topic);
+  LOG_VRB("Mqtt data=%.*s ", peristiwa->data_len, peristiwa->data);
 #if INCLUDE_HASIO
-  if(strncmp(event->topic, HASIO_AVAILABILITY, event->topic_len) == 0){
+  if(strncmp(peristiwa->topic, HASIO_AVAILABILITY, peristiwa->topic_len) == 0){
     sendMqttHasDiscovery();
     vTaskDelay(pdMS_TO_TICKS(1000));
     sendMqttHasState();
     return; 
   }
 #endif
-  if(strncmp(event->topic, cmd_topic, event->topic_len) == 0){
-    if (!remoteQuery[0]) sprintf(remoteQuery, "%.*s", event->data_len, (char*)event->data);            
-    mqttConnected = true;
+  if(strncmp(peristiwa->topic, perintah_Topik, peristiwa->topic_len) == 0){
+    if (!jarakJauhKueri[0]) sprintf(jarakJauhKueri, "%.*s", peristiwa->data_len, (char*)peristiwa->data);            
+    terhubungMqtt = true;
     LOG_VRB("Resuming mqtt thread..");
-    xTaskNotifyGive(mqttTaskHandle);
+    xTaskNotifyGive(mqttTugasPegangan);
   }
 }
 
-static void mqtt_error_handler(void *handler_args, esp_event_base_t base, int32_t event_id, void *event_data) {
-  LOG_VRB("Event base=%s, event_id=%ld", base, event_id);
-  esp_mqtt_event_handle_t event = (esp_mqtt_event_handle_t)event_data;
-  LOG_VRB("Mqtt event error %i", event->msg_id);    
-  if (event->error_handle->error_type == MQTT_ERROR_TYPE_TCP_TRANSPORT) {
+static void mqtt_error_handler(void *penangan_DaftarArgumen, esp_event_base_t base, int32_t peristiwa_Id, void *peristiwa_Data) {
+  LOG_VRB("Event base=%s, event_id=%ld", base, peristiwa_Id);
+  esp_mqtt_event_handle_t peristiwa = (esp_mqtt_event_handle_t)peristiwa_Data;
+  LOG_VRB("Mqtt event error %i", peristiwa->msg_id);    
+  if (peristiwa->error_handle->error_type == MQTT_ERROR_TYPE_TCP_TRANSPORT) {
     // log_error_if_nonzero("reported from esp-tls", event->error_handle->esp_tls_last_esp_err);
     // log_error_if_nonzero("reported from tls stack", event->error_handle->esp_tls_stack_err);
     // log_error_if_nonzero("captured as transport's socket errno", event->error_handle->esp_transport_sock_errno);
-    LOG_WRN("Last err string (%s)", strerror(event->error_handle->esp_transport_sock_errno));
-    mqttConnected = false;
+    LOG_WRN("Last err string (%s)", strerror(peristiwa->error_handle->esp_transport_sock_errno));
+    terhubungMqtt = false;
   }
 }
 void sendMqttImage(){
-  if (!mqtt_topic_prefix[0]) return;
+  if (!mqtt_Topik_Awalan[0]) return;
   if (waitForFrame()) {
-     const char* picBuff = (const char*)(alertBuffer);
-     int id = esp_mqtt_client_publish(mqtt_client, image_topic, picBuff, alertBufferSize, MQTT_QOS, 0);
-     LOG_VRB("Sent pic, size: %u", alertBufferSize);
+     const char* picTampungan = (const char*)(alertBuffer);
+     int id = esp_mqtt_client_publish(mqtt_Klien, citra_Topik, picTampungan, peringatanPenyanggaUkuranData, MQTT_QOS, 0);
+     LOG_VRB("Sent pic, size: %u", peringatanPenyanggaUkuranData);
   }
 }
 
 void checkForRemoteQuery() {
   //Execute remote query i.e. dbgVerbose=1;framesize=7;fps=1
-  if (remoteQuery[0]) {
-    char* query = strtok(remoteQuery, ";");
-    while (query != NULL) {
-      char* value = strchr(query, '=');
+  if (jarakJauhKueri[0]) {
+    char* kueri = strtok(jarakJauhKueri, ";");
+    while (kueri != NULL) {
+      char* value = strchr(kueri, '=');
       if (value != NULL) {
-        *value = 0; // split remoteQuery into 2 strings, first is key name
-        value++; // second is value
-        LOG_VRB("Mqtt exec q: %s v: %s", query, value);
-        //Extra handling           
-        if (!strcmp(query, "clockUTC")) { //Set time from browser clock
+        *value = 0; // bagi jarakJauhKueri ke 2 string, pertama adalah nama kunci
+        value++; // kedua adalah nilai
+        LOG_VRB("Mqtt exec q: %s v: %s", kueri, value);
+        //Penanganan ekstra           
+        if (!strcmp(kueri, "clockUTC")) { //Set waktu dari jam peramban
             
         } else {  
 #ifdef ISCAM
 #ifndef AUXILIARY
-          //Block other tasks from accessing the camera
-          if (!strcmp(query, "fps")) setFPS(atoi(value));
-          else if (!strcmp(query, "framesize"))  setFPSlookup(fsizePtr);
+          //Blokir tugas lain dari mengakses kamera
+          if (!strcmp(kueri, "fps")) setFPS(atoi(value));
+          else if (!strcmp(kueri, "framesize"))  setFPSlookup(fsizePenunjuk);
 #endif
 #endif
-          updateStatus(query, value);
+          updateStatus(kueri, value);
         }          
-      } else { //No params command
-        LOG_VRB("Execute cmd: %s", query);
-        if (!strcmp(query, "reset")) { //Reboot
+      } else { //Tidak ada perintah params
+        LOG_VRB("Execute cmd: %s", kueri);
+        if (!strcmp(kueri, "reset")) { //Reboot
             doRestart("Mqtt remote restart");  
-        }else if (!strcmp(query, "status")) {
+        }else if (!strcmp(kueri, "status")) {
           buildJsonString(false);
-          mqttPublishPath("status", jsonBuff);
-        } else if (!strcmp(query, "status?q")) {
+          mqttPublishPath("status", tampunganJson);
+        } else if (!strcmp(kueri, "status?q")) {
           buildJsonString(true);
-          mqttPublishPath("status", jsonBuff);
+          mqttPublishPath("status", tampunganJson);
 #if (INCLUDE_HASIO)          
-        } else if (!strcmp(query, "still")) {
+        } else if (!strcmp(kueri, "still")) {
            sendMqttImage();
            sendMqttHasState();
-        } else if (!strcmp(query, "state")) {
+        } else if (!strcmp(kueri, "state")) {
           sendMqttHasState();          
-        } else if (!strcmp(query, "disc")) {
+        } else if (!strcmp(kueri, "disc")) {
           sendMqttHasDiscovery();
           vTaskDelay(pdMS_TO_TICKS(1000));
           sendMqttHasState();          
 #endif          
         }
       }
-      query = strtok(NULL, ";");
+      kueri = strtok(NULL, ";");
     }
-    remoteQuery[0] = '\0';
+    jarakJauhKueri[0] = '\0';
   }  
 }
 
 static void mqttTask(void* parameter) { 
   LOG_VRB("Mqtt task start"); 
-  while (mqtt_active) {
+  while (mqtt_Aktif) {
     //LOG_VRB("Waiting for signal..");
     ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
     //LOG_VRB("Wake..");
-    if (mqttConnected) {
-      //Check if server sends a remote command
+    if (terhubungMqtt) {
+      //Periksa apakah server mengirim perintah remote
       checkForRemoteQuery();
-      if (mqttTaskDelay > 0) vTaskDelay(pdMS_TO_TICKS(mqttTaskDelay));
+      if (mqttTugasTunda > 0) vTaskDelay(pdMS_TO_TICKS(mqttTugasTunda));
     } else { //Disconnected      
       LOG_WRN("Disconnected, wait..");
       vTaskDelay(pdMS_TO_TICKS(2000));
     }
   }
-  mqttRunning = false;
+  berjalanMqtt = false;
   LOG_VRB("Mqtt Task exiting..");  
-  mqttTaskHandle = NULL;
+  mqttTugasPegangan = NULL;
   vTaskDelete(NULL);
 }
 
 void stopMqttClient() {
-  if (mqtt_client == nullptr) return;
-  if (mqttConnected){
-    esp_mqtt_client_publish(mqtt_client, lwt_topic, "offline", 0, MQTT_LWT_QOS, MQTT_LWT_RETAIN);
+  if (mqtt_Klien == nullptr) return;
+  if (terhubungMqtt){
+    esp_mqtt_client_publish(mqtt_Klien, lwt_Topik, "offline", 0, MQTT_LWT_QOS, MQTT_LWT_RETAIN);
     vTaskDelay(pdMS_TO_TICKS(1000));
   }
-  ESP_ERROR_CHECK_WITHOUT_ABORT(esp_mqtt_client_stop(mqtt_client));
-  ESP_ERROR_CHECK_WITHOUT_ABORT(esp_mqtt_client_destroy(mqtt_client));    
+  ESP_ERROR_CHECK_WITHOUT_ABORT(esp_mqtt_client_stop(mqtt_Klien));
+  ESP_ERROR_CHECK_WITHOUT_ABORT(esp_mqtt_client_destroy(mqtt_Klien));    
   LOG_VRB("Checking mqtt task");
-  if ( mqttTaskHandle != NULL ) {
+  if ( mqttTugasPegangan != NULL ) {
     LOG_VRB("Unlock task..");
-    xTaskNotifyGive(mqttTaskHandle); //Unblock task
+    xTaskNotifyGive(mqttTugasPegangan); //Buka blokir tugas
     vTaskDelay(pdMS_TO_TICKS(1500));
     LOG_VRB("Deleted task..?");
   }
   LOG_VRB("Exiting..");
-  mqttConnected = false;
-  mqtt_client = nullptr;
+  terhubungMqtt = false;
+  mqtt_Klien = nullptr;
 }
 
 void startMqttClient(void){  
-  if (!mqtt_active) {
+  if (!mqtt_Aktif) {
     LOG_VRB("MQTT not active..");
     return;
   }
   
-  if (mqttConnected) {
+  if (terhubungMqtt) {
     LOG_VRB("MQTT already running, exiting");
     return;
   }
 
-  if (mqtt_client != nullptr) {
-    // A client already exists (eg still reconnecting after a disconnect)
-    // esp-mqtt retries internally by default
+  if (mqtt_Klien != nullptr) {
+    // Klien sudah ada (misalnya masih berhubungan kembali setelah memutuskan sambungan)
+    // esp-mqtt retris internal secara baku
     LOG_VRB("MQTT client already exists, letting it reconnect");
     return;
   }
     
   if (!netIsConnected()) {
-    mqttConnected = false;
+    terhubungMqtt = false;
     LOG_VRB("Network disconnected.. Retry mqtt on connect");
     return;
   }
   
   char mqtt_uri[FILE_NAME_LEN];
-  sprintf(mqtt_uri, "mqtt://%s:%s", mqtt_broker, mqtt_port);
-  snprintf(lwt_topic, FILE_NAME_LEN, "%ssensor/%s/lwt", mqtt_topic_prefix, hostName);
-  snprintf(cmd_topic, FILE_NAME_LEN, "%ssensor/%s/cmd", mqtt_topic_prefix, hostName);
-  snprintf(image_topic, FILE_NAME_LEN, "%ssensor/%s/still", mqtt_topic_prefix, hostName);
+  sprintf(mqtt_uri, "mqtt://%s:%s", mqtt_Perantara, mqtt_port);
+  snprintf(lwt_Topik, FILE_NAME_LEN, "%ssensor/%s/lwt", mqtt_Topik_Awalan, namaHost);
+  snprintf(perintah_Topik, FILE_NAME_LEN, "%ssensor/%s/cmd", mqtt_Topik_Awalan, namaHost);
+  snprintf(citra_Topik, FILE_NAME_LEN, "%ssensor/%s/still", mqtt_Topik_Awalan, namaHost);
 
-  esp_mqtt_client_config_t mqtt_cfg = {
+  esp_mqtt_client_config_t mqtt_Setelan = {
     .broker = {
       .address = { .uri = mqtt_uri },
     },
     .credentials = {
-      .username = mqtt_user,
-      .client_id = hostName,
-      .authentication = { .password = mqtt_user_Pass },
+      .username = mqtt_Pengguna,
+      .client_id = namaHost,
+      .authentication = { .password = mqtt_Pengguna_Sandi },
     },
     .session = {
       .last_will = {
-        .topic = lwt_topic,
+        .topic = lwt_Topik,
         .msg = "offline",
         .qos = MQTT_LWT_QOS,
         .retain = MQTT_LWT_RETAIN,
@@ -273,38 +273,38 @@ void startMqttClient(void){
     },
   };
 
-  mqtt_client = esp_mqtt_client_init(&mqtt_cfg);
+  mqtt_Klien = esp_mqtt_client_init(&mqtt_Setelan);
   LOG_INF("Mqtt connect to %s...", mqtt_uri);
   //LOG_INF("Mqtt connect pass: %s...", mqtt_user_Pass);
-  if (mqtt_client != NULL) {
-    if ( mqttTaskHandle == NULL ) {
-      ESP_ERROR_CHECK_WITHOUT_ABORT(esp_mqtt_client_register_event(mqtt_client, esp_mqtt_event_id_t::MQTT_EVENT_CONNECTED, mqtt_connected_handler, NULL));
-      ESP_ERROR_CHECK_WITHOUT_ABORT(esp_mqtt_client_register_event(mqtt_client, esp_mqtt_event_id_t::MQTT_EVENT_DISCONNECTED, mqtt_disconnected_handler, NULL));
-      ESP_ERROR_CHECK_WITHOUT_ABORT(esp_mqtt_client_register_event(mqtt_client, esp_mqtt_event_id_t::MQTT_EVENT_DATA, mqtt_data_handler, mqtt_client));
-      ESP_ERROR_CHECK_WITHOUT_ABORT(esp_mqtt_client_register_event(mqtt_client, esp_mqtt_event_id_t::MQTT_EVENT_ERROR, mqtt_error_handler, mqtt_client));
+  if (mqtt_Klien != NULL) {
+    if ( mqttTugasPegangan == NULL ) {
+      ESP_ERROR_CHECK_WITHOUT_ABORT(esp_mqtt_client_register_event(mqtt_Klien, esp_mqtt_event_id_t::MQTT_EVENT_CONNECTED, mqtt_connected_handler, NULL));
+      ESP_ERROR_CHECK_WITHOUT_ABORT(esp_mqtt_client_register_event(mqtt_Klien, esp_mqtt_event_id_t::MQTT_EVENT_DISCONNECTED, mqtt_disconnected_handler, NULL));
+      ESP_ERROR_CHECK_WITHOUT_ABORT(esp_mqtt_client_register_event(mqtt_Klien, esp_mqtt_event_id_t::MQTT_EVENT_DATA, mqtt_data_handler, mqtt_Klien));
+      ESP_ERROR_CHECK_WITHOUT_ABORT(esp_mqtt_client_register_event(mqtt_Klien, esp_mqtt_event_id_t::MQTT_EVENT_ERROR, mqtt_error_handler, mqtt_Klien));
     } else {
-      vTaskDelete(mqttTaskHandle);
-      mqttTaskHandle = NULL;
+      vTaskDelete(mqttTugasPegangan);
+      mqttTugasPegangan = NULL;
     }
-    if (ESP_ERROR_CHECK_WITHOUT_ABORT(esp_mqtt_client_start(mqtt_client)) != ESP_OK) {
+    if (ESP_ERROR_CHECK_WITHOUT_ABORT(esp_mqtt_client_start(mqtt_Klien)) != ESP_OK) {
       LOG_WRN("Mqtt start failed");
     } else {
       LOG_VRB("Mqtt started");        
-      // Create a mqtt task
-      BaseType_t xReturned = xTaskCreateWithCaps(&mqttTask, "mqttTask", MQTT_STACK_SIZE, NULL, MQTT_PRI, &mqttTaskHandle, STACK_MEM);
+      // Buat sebuah tugas mqtt
+      BaseType_t xReturned = xTaskCreateWithCaps(&mqttTask, "mqttTask", MQTT_STACK_SIZE, NULL, MQTT_PRI, &mqttTugasPegangan, STACK_MEM);
       LOG_INF("Created mqtt task: %u", xReturned );
-      mqttRunning = true;
+      berjalanMqtt = true;
     }
   }
 }
 
 #if (INCLUDE_HASIO)
-void sendHasEntities (const char *name, const char *displayName, const char *units = "",
+void sendHasEntities (const char *name, const char *displayNama, const char *units = "",
                       const char *icon = "", const char *category = "", const char *topic = "",
-                      const char *payload_on = "",const char* payload_off = ""){
-  char* p = jsonBuff;
+                      const char *muatan_Aktif = "",const char* muatan_Off = ""){
+  char* p = tampunganJson;
   *p++ = '{';
-  p += sprintf(p, "\"name\":\"%s\",", displayName);
+  p += sprintf(p, "\"name\":\"%s\",", displayNama);
   p += sprintf(p, "\"uniq_id\":\"%s_%012llX\",", name, ESP.getEfuseMac() );
   //p += sprintf(p, "\"obj_id\":\"%s %s\",", hostName, name);
   if(strlen(units)>0)
@@ -313,36 +313,36 @@ void sendHasEntities (const char *name, const char *displayName, const char *uni
     p += sprintf(p, "\"ic\":\"%s\",", icon);
   
   if(strcmp(category, "camera") == 0 ){
-    p += sprintf(p, "\"t\":\"%ssensor/%s/%s\",", mqtt_topic_prefix, hostName, topic);
+    p += sprintf(p, "\"t\":\"%ssensor/%s/%s\",", mqtt_Topik_Awalan, namaHost, topic);
   
   }else{
     if(strlen(category)>0){  
       p += sprintf(p, "\"ent_cat\":\"%s\",", category);  
     }
     if(strlen(topic))
-      p += sprintf(p, "\"stat_t\":\"%ssensor/%s/%s\",", mqtt_topic_prefix, hostName, topic);  
+      p += sprintf(p, "\"stat_t\":\"%ssensor/%s/%s\",", mqtt_Topik_Awalan, namaHost, topic);  
     else
-      p += sprintf(p, "\"stat_t\":\"%ssensor/%s/%s\",", mqtt_topic_prefix, hostName, name);  
+      p += sprintf(p, "\"stat_t\":\"%ssensor/%s/%s\",", mqtt_Topik_Awalan, namaHost, name);  
   
-    if(strlen(payload_on) && strlen(payload_off) ){  
-      p += sprintf(p, "\"pl_on\":\"%s\",", payload_on);
-      p += sprintf(p, "\"pl_off\":\"%s\",", payload_off);
-      p += sprintf(p, "\"cmd_t\":\"%ssensor/%s/%s\",", mqtt_topic_prefix, hostName, "cmd");  
-    }else if(strlen(payload_on) && !strlen(payload_off) ){
-      p += sprintf(p, "\"pl_prs\":\"%s\",", payload_on);
-      p += sprintf(p, "\"cmd_t\":\"%ssensor/%s/%s\",", mqtt_topic_prefix, hostName, "cmd");  
+    if(strlen(muatan_Aktif) && strlen(muatan_Off) ){  
+      p += sprintf(p, "\"pl_on\":\"%s\",", muatan_Aktif);
+      p += sprintf(p, "\"pl_off\":\"%s\",", muatan_Off);
+      p += sprintf(p, "\"cmd_t\":\"%ssensor/%s/%s\",", mqtt_Topik_Awalan, namaHost, "cmd");  
+    }else if(strlen(muatan_Aktif) && !strlen(muatan_Off) ){
+      p += sprintf(p, "\"pl_prs\":\"%s\",", muatan_Aktif);
+      p += sprintf(p, "\"cmd_t\":\"%ssensor/%s/%s\",", mqtt_Topik_Awalan, namaHost, "cmd");  
     }
   }
   
-  if(strcmp(category, "diagnostic") != 0 && strlen(payload_on) == 0){
-    p += sprintf(p, "\"avty_t\":\"%ssensor/%s/%s\",", mqtt_topic_prefix, hostName, "lwt");    
+  if(strcmp(category, "diagnostic") != 0 && strlen(muatan_Aktif) == 0){
+    p += sprintf(p, "\"avty_t\":\"%ssensor/%s/%s\",", mqtt_Topik_Awalan, namaHost, "lwt");    
     p += sprintf(p, "\"pl_avail\":\"%s\",", "online");
     p += sprintf(p, "\"pl_not_avail\":\"%s\",", "offline");
   }
   p += sprintf(p, "\"device\":");
     *p++ = '{';
-      p += sprintf(p, "\"name\":\"%s\",", hostName);
-      p += sprintf(p, "\"ids\":[\"%s-%s\"],", hostName, ESP.getChipModel());
+      p += sprintf(p, "\"name\":\"%s\",", namaHost);
+      p += sprintf(p, "\"ids\":[\"%s-%s\"],", namaHost, ESP.getChipModel());
       p += sprintf(p, "\"sw\":\"%s\",", APP_VER);
       p += sprintf(p, "\"cns\":[[ \"mac\",\"%s\"]],", netMacAddress());
       p += sprintf(p, "\"mdl\":\"%s-%i\",", ESP.getChipModel(), ESP.getChipRevision());
@@ -352,24 +352,24 @@ void sendHasEntities (const char *name, const char *displayName, const char *uni
   *p++ = '}';
   *p = 0;
 
-  char suffix[FILE_NAME_LEN] = "";  
-  sprintf(suffix, "%s/config", name);
-  if(strlen(payload_on) && strlen(payload_off) )
-    mqttPublishPath(suffix, jsonBuff, "switch");
-  else if(strlen(payload_on) && !strlen(payload_off))
-    mqttPublishPath(suffix, jsonBuff, "button");
+  char akhiran[FILE_NAME_LEN] = "";  
+  sprintf(akhiran, "%s/config", name);
+  if(strlen(muatan_Aktif) && strlen(muatan_Off) )
+    mqttPublishPath(akhiran, tampunganJson, "switch");
+  else if(strlen(muatan_Aktif) && !strlen(muatan_Off))
+    mqttPublishPath(akhiran, tampunganJson, "button");
   else if(strcmp(category, "camera") == 0 )
-    mqttPublishPath("config", jsonBuff, "camera");
+    mqttPublishPath("config", tampunganJson, "camera");
   else
-    mqttPublishPath(suffix, jsonBuff);
+    mqttPublishPath(akhiran, tampunganJson);
 
 }
 
 void sendMqttHasDiscovery(){
-  //Home Asssistant sensors
+  //Sensor Assistant Rumah
   sendHasEntities ("motion", "Motion", "", "mdi:motion-sensor");
   sendHasEntities ("record", "Record","", "mdi:video-check");
-  //Home Asssistant Diagnostic 
+  //Diagnostik Assistant Rumah 
   sendHasEntities ("clock", "Camera clock", "", "mdi:clock-outline", "diagnostic", "clock");
   sendHasEntities ("up_time", "Up time", "", "mdi:clock", "diagnostic", "up_time");
   sendHasEntities ("atemp", "Camera temperature", "C", "mdi:coolant-temperature", "diagnostic", "atemp");
@@ -378,31 +378,31 @@ void sendMqttHasDiscovery(){
   sendHasEntities ("free_heap",  "Free Heap", "", "mdi:memory", "diagnostic", "free_heap");
   sendHasEntities ("free_psram", "Free PSRAM", "", "mdi:memory", "diagnostic", "free_psram");
   sendHasEntities ("free_bytes", "Free SD", "", "mdi:memory", "diagnostic", "free_bytes");
-  //Home Asssistant Buttons
+  //Tombol Assistant Rumah
   sendHasEntities ("led", "Camera led", "", "mdi:led-on", "", "", "lampLevel=15","lampLevel=0");
   sendHasEntities ("forceRecord", "Start Record", "", "mdi:video-check", "", "", "forceRecord=1","forceRecord=0");
-  //Home Asssistant Config Buttons
+  //Tombol Config Assistant Rumah
   sendHasEntities ("still", "Get Picture", "", "mdi:list-status", "config", "", "still");
   sendHasEntities ("state", "Get diagnostics", "", "mdi:list-status", "config", "", "state");
   sendHasEntities ("restart", "Restart device", "", "mdi:restart", "config", "", "reset");
-  //Home Asssistant Camera
-  sendHasEntities (hostName, "cam", "", "mdi:video", "camera", "still");
+  //Kamera Assistant Rumah
+  sendHasEntities (namaHost, "cam", "", "mdi:video", "camera", "still");
   mqttPublishPath("cmd", "still");
-  if (isCapturing.load(std::memory_order_relaxed)) mqttPublishPath("record", "on");
+  if (sedangMerekam.load(std::memory_order_relaxed)) mqttPublishPath("record", "on");
   else mqttPublishPath("record", "off");
   mqttPublishPath("motion", "off"); 
 }
 void sendMqttHasState(){
-  char* p = jsonBuff;
-  char timeBuff[20];
-  time_t currEpoch = getEpoch();
-  strftime(timeBuff, 20, "%Y-%m-%d %H:%M:%S", localtime(&currEpoch));
-  mqttPublishPath("clock", timeBuff);
-  formatElapsedTime(timeBuff, millis());
-  mqttPublishPath("up_time", timeBuff);
-  float aTemp = readTemperature(true);
-  if (aTemp > -127.0f){    
-    sprintf(p, "%0.1f", aTemp);
+  char* p = tampunganJson;
+  char waktuTampungan[20];
+  time_t epokKini = getEpoch();
+  strftime(waktuTampungan, 20, "%Y-%m-%d %H:%M:%S", localtime(&epokKini));
+  mqttPublishPath("clock", waktuTampungan);
+  formatElapsedTime(waktuTampungan, millis());
+  mqttPublishPath("up_time", waktuTampungan);
+  float aSementara = readTemperature(true);
+  if (aSementara > -127.0f){    
+    sprintf(p, "%0.1f", aSementara);
     mqttPublishPath("atemp", p);
   }
   sprintf(p, "%i", netRSSI());

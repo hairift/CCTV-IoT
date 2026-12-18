@@ -1,39 +1,39 @@
 
-// General utilities to support:
-// - NTP and time
-// - base64 / URl encoding
-// - device startup & sleep
-// - string functions
-// - LED handler
+// Utilitas umum untuk mendukung:
+// - NTP dan waktu
+// - base64 / pengkodean url
+// - awal mula perangkat & tidur
+// - fungsi string
+// - Penangan LED
 //
 // s60sc 2021, 2023, 2025, 2026
-// some functions based on code contributed by gemi254
+// beberapa fungsi berdasarkan kode yang berkontribusi oleh gemi254
 
 #include "appGlobals.h"
 
-size_t alertBufferSize = 0;
-size_t maxAlertBuffSize = 32 * 1024;
-byte* alertBuffer = NULL; // buffer for telegram / smtp alert image
-int wakePin = -1; // if wakeUse is true
-int wakeLevel; // if wakeUse is true
-bool wakeUse = false; // true to allow app to sleep and wake
-char* jsonBuff = NULL;
-UBaseType_t STACK_MEM; // allow some task stacks to use psram if available
-RTC_DATA_ATTR uint32_t remainingSeconds = 0;
-RTC_NOINIT_ATTR char brownoutStatus;
-uint32_t deepSleepTimer = 0;
-TaskHandle_t statusCheckHandle = NULL;
+size_t peringatanPenyanggaUkuranData = 0;
+size_t maksimumPeringatanTampunganUkuranData = 32 * 1024;
+byte* alertBuffer = NULL; // buffer untuk gambar telegram / smtp alert
+int bangunPin = -1; // jika bangunGunakan adalah benar
+int bangunTingkat; // jika bangunGunakan adalah benar
+bool bangunGunakan = false; // benar untuk memungkinkan aplikasi untuk tidur dan bangun
+char* tampunganJson = NULL;
+UBaseType_t STACK_MEM; // ijinkan beberapa stack tugas untuk menggunakan psram bila tersedia
+RTC_DATA_ATTR uint32_t tersisaJumlahDetik = 0;
+RTC_NOINIT_ATTR char turunTeganganStatusData;
+uint32_t lelapTidurPewaktu = 0;
+TaskHandle_t statusDataPeriksaPegangan = NULL;
 
 #define xstr(s) str(s)
 #define str(s) #s
-const char* storageType = xstr(STORAGE);
+const char* penyimpananJenis = xstr(STORAGE);
 
 static void initBrownout();
 
 /************************** NTP  **************************/
 
-// Needs to be a time zone string from: https://raw.githubusercontent.com/nayarsystems/posix_tz_db/master/zones.csv
-uint8_t alarmHour = 1;
+// Gunakan zona waktu POSIX dari https://raw.githubusercontent.com/nayarsystems/posix_tz_db/master/zones.csv
+uint8_t jamAlarm = 1;
 
 time_t getEpoch() {
   struct timeval tv;
@@ -41,25 +41,25 @@ time_t getEpoch() {
   return tv.tv_sec;
 }
 
-void dateFormat(char* inBuff, size_t inBuffLen, bool isFolder) {
-  // construct filename from date/time
-  time_t currEpoch = getEpoch();
-  if (isFolder) strftime(inBuff, inBuffLen, "/%Y%m%d", localtime(&currEpoch));
-  else strftime(inBuff, inBuffLen, "/%Y%m%d/%Y%m%d_%H%M%S", localtime(&currEpoch));
+void dateFormat(char* masukTampungan, size_t masukTampunganPanjang, bool isFolder) {
+  // bangun nama berkas dari tanggal/waktu
+  time_t epokKini = getEpoch();
+  if (isFolder) strftime(masukTampungan, masukTampunganPanjang, "/%Y%m%d", localtime(&epokKini));
+  else strftime(masukTampungan, masukTampunganPanjang, "/%Y%m%d/%Y%m%d_%H%M%S", localtime(&epokKini));
 }
 
-static void showLocalTime(const char* timeSrc) {
-  time_t currEpoch = getEpoch();
-  char timeFormat[20];
-  strftime(timeFormat, sizeof(timeFormat), "%d/%m/%Y %H:%M:%S", localtime(&currEpoch));
-  LOG_INF("Got current time from %s: %s with tz: %s", timeSrc, timeFormat, timezone);
+static void showLocalTime(const char* waktuSrc) {
+  time_t epokKini = getEpoch();
+  char waktuFormat[20];
+  strftime(waktuFormat, sizeof(waktuFormat), "%d/%m/%Y %H:%M:%S", localtime(&epokKini));
+  LOG_INF("Got current time from %s: %s with tz: %s", waktuSrc, waktuFormat, timezone);
 }
 
-void syncToBrowser(uint32_t browserUTC) {
-  // Synchronize to browser clock if out of sync
-  if (!timeSynchronized) {
+void syncToBrowser(uint32_t perambanUTC) {
+  // Selaraskan ke jam peramban bila tidak selaras
+  if (!waktuSinkron) {
     struct timeval tv;
-    tv.tv_sec = browserUTC;
+    tv.tv_sec = perambanUTC;
     settimeofday(&tv, NULL);
     setenv("TZ", timezone, 1);
     tzset();
@@ -67,163 +67,163 @@ void syncToBrowser(uint32_t browserUTC) {
   }
 }
 
-void formatElapsedTime(char* timeStr, uint32_t timeVal, bool noDays) {
-  // elapsed time that app has been running
-  uint32_t secs = timeVal / 1000; //convert milliseconds to seconds
-  uint32_t mins = secs / 60; //convert seconds to minutes
-  uint32_t hours = mins / 60; //convert minutes to hours
-  uint32_t days = hours / 24; //convert hours to days
-  secs = secs - (mins * 60); //subtract the converted seconds to minutes in order to display 59 secs max
-  mins = mins - (hours * 60); //subtract the converted minutes to hours in order to display 59 minutes max
-  hours = hours - (days * 24); //subtract the converted hours to days in order to display 23 hours max
-  if (noDays) sprintf(timeStr, "%02lu:%02lu:%02lu", hours, mins, secs);
-  else sprintf(timeStr, "%lu-%02lu:%02lu:%02lu", days, hours, mins, secs);
+void formatElapsedTime(char* waktuTeks, uint32_t waktuNilaiSingkat, bool nomorHari) {
+  // waktu berlalu yang aplikasi telah berjalan
+  uint32_t secs = waktuNilaiSingkat / 1000; //ubah milidetik ke detik
+  uint32_t mins = secs / 60; //ubah detik ke menit
+  uint32_t jumlahJam = mins / 60; //mengubah menit ke jam
+  uint32_t days = jumlahJam / 24; //mengubah jam ke hari
+  secs = secs - (mins * 60); //Kurangi detik yang diubah menjadi menit untuk menampilkan 59 detik maksimal
+  mins = mins - (jumlahJam * 60); //Kurangi menit ke jam yang diubah untuk menampilkan maksimal 59 menit
+  jumlahJam = jumlahJam - (days * 24); //Kurangi jam yang diubah menjadi hari untuk menampilkan 23 jam maksimal
+  if (nomorHari) sprintf(waktuTeks, "%02lu:%02lu:%02lu", jumlahJam, mins, secs);
+  else sprintf(waktuTeks, "%lu-%02lu:%02lu:%02lu", days, jumlahJam, mins, secs);
 }
 
-static time_t setAlarm(uint8_t alarmHour) {
-  // calculate future alarm datetime based on current datetime
-  // ensure relevant timezone identified (default GMT0)
-  time_t currEpoch = getEpoch();
-  struct tm* timeinfo = localtime(&currEpoch);
-  // set alarm date & time for next given hour
-  int nextDay = 0; // try same day then next day
+static time_t setAlarm(uint8_t jamAlarm) {
+  // menghitung tanggal alarm di masa depan berdasarkan tanggal waktu kini
+  // Pastikan zona waktu relevan diidentifikasi (baku GMT0)
+  time_t epokKini = getEpoch();
+  struct tm* timeinfo = localtime(&epokKini);
+  // Tetapkan tanggal dan waktu alarm untuk jam berikutnya yang dipilih
+  int berikutHariTunggal = 0; // mencoba hari yang sama kemudian hari berikutnya
   do {
-    timeinfo->tm_mday += nextDay;
-    timeinfo->tm_hour = alarmHour;
+    timeinfo->tm_mday += berikutHariTunggal;
+    timeinfo->tm_hour = jamAlarm;
     timeinfo->tm_min = 0;
     timeinfo->tm_sec = 0;
-    nextDay = 1;
-  } while (mktime(timeinfo) < currEpoch);
-  char inBuff[30];
-  strftime(inBuff, sizeof(inBuff), "%d/%m/%Y %H:%M:%S", timeinfo);
-  LOG_INF("Alarm scheduled at %s", inBuff);
-  // return future alarm time as epoch seconds
+    berikutHariTunggal = 1;
+  } while (mktime(timeinfo) < epokKini);
+  char masukTampungan[30];
+  strftime(masukTampungan, sizeof(masukTampungan), "%d/%m/%Y %H:%M:%S", timeinfo);
+  LOG_INF("Alarm scheduled at %s", masukTampungan);
+  // kembali alarm waktu masa depan sebagai epoch detik
   return mktime(timeinfo);
 }
 
 bool checkAlarm() {
-  // call from appPing() to check if daily alarm time at given hour has occurred
-  static time_t rolloverEpoch = 0;
-  if (timeSynchronized && getEpoch() >= rolloverEpoch) {
-    // alarm time reached, unless first call
-    bool notInit = (rolloverEpoch == 0) ? false : true;
-    rolloverEpoch = setAlarm(alarmHour); // set next alarm time
-    return notInit;
+  // Periksa alarm harian dari appPing()
+  static time_t rolloverEpok = 0;
+  if (waktuSinkron && getEpoch() >= rolloverEpok) {
+    // waktu alarm tercapai, kecuali panggilan pertama
+    bool notInisialisasi = (rolloverEpok == 0) ? false : true;
+    rolloverEpok = setAlarm(jamAlarm); // Atur waktu alarm berikutnya
+    return notInisialisasi;
   }
   return false;
 }
 
-/****************** weekly scheduled restart ******************/
-// restart c. 02:00 every Tuesday (local time per 'timezone' setting), to clear any
-// long term memory fragmentation. If NTP time is never obtained, falls back to a
-// restart 7 days after boot, based on millis() uptime.
+/****************** mingguan dijadwalkan dimulai kembali ******************/
+// restart c. 02:00 setiap Selasa (waktu lokal per 'timezone' setting), untuk membersihkan apapun
+// jangka panjang pecahan memori. Jika waktu NTP tidak pernah diperoleh, kembali ke sebuah
+// Mulai ulang setelah tujuh hari berdasarkan millis().
 
-#define RESTART_WDAY 2 // struct tm tm_wday: 0=Sun, 1=Mon, 2=Tue, ...
+#define RESTART_WDAY 2 // tm_wday pada struct tm memakai 0 untuk Minggu, 1 untuk Senin, 2 untuk Selasa, dst.
 #define RESTART_HOUR 2 // 02:00
-#define MIN_RESTART_GAP_SECS (24UL * 60 * 60) // ignore a scheduled restart if the last one was more recent than this
-#define FALLBACK_UPTIME_MS (7UL * 24 * 60 * 60 * 1000UL) // 7 days, compared against millis() (wraps safely after c. 49.7 days)
+#define MIN_RESTART_GAP_SECS (24UL * 60 * 60) // Abaikan jadwal jika selang sejak mulai ulang terakhir lebih pendek dari nilai ini
+#define FALLBACK_UPTIME_MS (7UL * 24 * 60 * 60 * 1000UL) // 7 hari berdasarkan millis() yang kembali ke nol setelah sekitar 49,7 hari
 
-// last scheduled restart time (epoch secs), guarding against a runaway restart loop caused
-// eg by a miscalculated next-restart time. RTC_DATA_ATTR is reinitialised on ESP.restart()
-// (it only survives deep sleep wake), so RTC_NOINIT_ATTR + a magic number validity flag is
-// used instead, matching the messageLog/crashLoop pattern in utilsLog.cpp - this does mean it
-// contains random data on a genuine power up, which lastScheduledRestartValid guards against
-RTC_NOINIT_ATTR time_t lastScheduledRestartEpoch;
-RTC_NOINIT_ATTR uint32_t lastScheduledRestartValid;
+// jadwal terakhir waktu yang dijadwalkan dimulai (epoch secs), menjaga terhadap pengulangan yang dijalankan ulang disebabkan
+// misalnya akibat kekeliruan jadwal berikutnya. ESP.restart() menginisialisasi ulang RTC_DATA_ATTR.
+// (hanya bertahan dari tidur nyenyak), jadi RTC_NOINIT_ATTR + sebuah tanda validitas nomor ajaib adalah
+// sebagai pengganti, mengikuti pola log dan deteksi kegagalan di utilsLog.cpp
+// berisi data acak pada daya asli naik, yang terakhir Dijadwalkan Ulang penjaga terhadap
+RTC_NOINIT_ATTR time_t terakhirScheduledMulaiUlangEpok;
+RTC_NOINIT_ATTR uint32_t terakhirScheduledMulaiUlangValid;
 
-static time_t nextWeeklyRestartEpoch(time_t fromEpoch) {
-  // next occurrence of RESTART_WDAY at RESTART_HOUR:00:00, strictly after fromEpoch
-  struct tm timeinfo = *localtime(&fromEpoch);
-  int daysAhead = (RESTART_WDAY - timeinfo.tm_wday + 7) % 7;
-  timeinfo.tm_mday += daysAhead;
+static time_t nextWeeklyRestartEpoch(time_t dariEpok) {
+  // Jadwal RESTART_WDAY berikut pada RESTART_HOUR, setelah waktu acuan
+  struct tm timeinfo = *localtime(&dariEpok);
+  int hariAhead = (RESTART_WDAY - timeinfo.tm_wday + 7) % 7;
+  timeinfo.tm_mday += hariAhead;
   timeinfo.tm_hour = RESTART_HOUR;
   timeinfo.tm_min = 0;
   timeinfo.tm_sec = 0;
   timeinfo.tm_isdst = -1;
-  time_t nextEpoch = mktime(&timeinfo);
-  if (nextEpoch <= fromEpoch) nextEpoch += 7UL * 24 * 60 * 60; // today is restart day but time already passed
-  return nextEpoch;
+  time_t berikutEpok = mktime(&timeinfo);
+  if (berikutEpok <= dariEpok) berikutEpok += 7UL * 24 * 60 * 60; // hari ini adalah hari start ulang tapi waktu telah berlalu
+  return berikutEpok;
 }
 
 static void checkScheduledRestart() {
-  // call regularly (from statusCheckTask()) to trigger the weekly restart, or the NTP-unavailable fallback
-  static time_t nextRestartEpoch = 0;
-  static bool fallbackArmed = true;
+  // Periksa jadwal mingguan melalui statusCheckTask() dan gunakan waktu aktif jika NTP tidak tersedia
+  static time_t berikutMulaiUlangEpok = 0;
+  static bool cadanganSiaga = true;
 
-  if (timeSynchronized) {
-    time_t nowEpoch = getEpoch();
-    if (!nextRestartEpoch) {
-      nextRestartEpoch = nextWeeklyRestartEpoch(nowEpoch);
-      char inBuff[30];
-      strftime(inBuff, sizeof(inBuff), "%d/%m/%Y %H:%M:%S", localtime(&nextRestartEpoch));
-      LOG_INF("Next scheduled weekly restart due: %s", inBuff);
+  if (waktuSinkron) {
+    time_t sekarangEpok = getEpoch();
+    if (!berikutMulaiUlangEpok) {
+      berikutMulaiUlangEpok = nextWeeklyRestartEpoch(sekarangEpok);
+      char masukTampungan[30];
+      strftime(masukTampungan, sizeof(masukTampungan), "%d/%m/%Y %H:%M:%S", localtime(&berikutMulaiUlangEpok));
+      LOG_INF("Next scheduled weekly restart due: %s", masukTampungan);
     }
-    if (nowEpoch >= nextRestartEpoch) {
-      bool noPriorRestart = (lastScheduledRestartValid != MAGIC_NUM);
-      if (noPriorRestart || (nowEpoch - lastScheduledRestartEpoch) >= (time_t)MIN_RESTART_GAP_SECS) {
-        lastScheduledRestartEpoch = nowEpoch;
-        lastScheduledRestartValid = MAGIC_NUM;
+    if (sekarangEpok >= berikutMulaiUlangEpok) {
+      bool nomorPriorMulaiUlang = (terakhirScheduledMulaiUlangValid != MAGIC_NUM);
+      if (nomorPriorMulaiUlang || (sekarangEpok - terakhirScheduledMulaiUlangEpok) >= (time_t)MIN_RESTART_GAP_SECS) {
+        terakhirScheduledMulaiUlangEpok = sekarangEpok;
+        terakhirScheduledMulaiUlangValid = MAGIC_NUM;
         LOG_ALT("Weekly scheduled restart due (Tuesday %02u:00 %s)", RESTART_HOUR, timezone);
         doRestart("weekly scheduled restart");
       } else {
         LOG_WRN("Weekly scheduled restart due, but skipped as last restart was under 24 hrs ago");
-        nextRestartEpoch = nextWeeklyRestartEpoch(nowEpoch); // reschedule so this isn't retried every cycle
+        berikutMulaiUlangEpok = nextWeeklyRestartEpoch(sekarangEpok); // Jadwal ulang jadi ini tidak berulang setiap siklus
       }
     }
-  } else if (fallbackArmed && millis() >= FALLBACK_UPTIME_MS) {
-    // NTP time never obtained - fallback to uptime based restart
-    fallbackArmed = false; // guard re-entry until actual reboot occurs
+  } else if (cadanganSiaga && millis() >= FALLBACK_UPTIME_MS) {
+    // Waktu NTP tidak pernah diperoleh - mundur ke uptime berbasis start ulang
+    cadanganSiaga = false; // penjaga re-entry sampai reboot aktual terjadi
     LOG_ALT("Weekly scheduled restart fallback: 7 days uptime reached without NTP sync");
     doRestart("uptime fallback restart (no NTP sync)");
   }
 }
 
-/********************** misc functions ************************/
+/********************** fungsi misc ************************/
 
-bool changeExtension(char* fileName, const char* newExt) {
-  // replace original file extension with supplied extension (buffer must be large enough)
-  size_t inNamePtr = strlen(fileName);
-  // find '.' before extension text
-  while (inNamePtr > 0 && fileName[inNamePtr] != '.') inNamePtr--;
-  inNamePtr++;
-  size_t extLen = strlen(newExt);
-  memcpy(fileName + inNamePtr, newExt, extLen);
-  fileName[inNamePtr + extLen] = 0;
-  return (inNamePtr > 1) ? true : false;
+bool changeExtension(char* namaBerkas, const char* luarBaru) {
+  // ganti ekstensi berkas asli dengan ekstensi yang diberikan (buffer harus cukup besar)
+  size_t masukNamaPenunjuk = strlen(namaBerkas);
+  // cari '.' sebelum teks ekstensi
+  while (masukNamaPenunjuk > 0 && namaBerkas[masukNamaPenunjuk] != '.') masukNamaPenunjuk--;
+  masukNamaPenunjuk++;
+  size_t luarPanjang = strlen(luarBaru);
+  memcpy(namaBerkas + masukNamaPenunjuk, luarBaru, luarPanjang);
+  namaBerkas[masukNamaPenunjuk + luarPanjang] = 0;
+  return (masukNamaPenunjuk > 1) ? true : false;
 }
 
-bool calcProgress(int progressVal, int totalVal, int percentReport, uint8_t &pcProgress) {
-  // calculate percentage progress, only report back on percentReport boundary
-  uint8_t percentage = (progressVal * 100) / totalVal;
-  if (percentage >= pcProgress + percentReport) {
-    pcProgress = percentage;
+bool calcProgress(int kemajuanNilaiSingkat, int nilaiSingkatTotal, int persenLaporan, uint8_t &pcKemajuan) {
+  // menghitung kemajuan persentase, hanya melaporkan kembali pada batas peratusReport
+  uint8_t percentage = (kemajuanNilaiSingkat * 100) / nilaiSingkatTotal;
+  if (percentage >= pcKemajuan + persenLaporan) {
+    pcKemajuan = percentage;
     return true;
   } else return false;
 }
 
-bool urlEncode(const char* inVal, char* encoded, size_t maxSize) {
-  int encodedLen = 0;
-  char hexTable[] = "0123456789ABCDEF";
-  while (*inVal) {
-    if (isalnum(*inVal) || strchr("$-_.+!*'(),:@~#", *inVal)) {
-      *encoded++ = *inVal;
-      encodedLen++;
+bool urlEncode(const char* masukNilaiSingkat, char* tersandi, size_t ukuranDataMaksimum) {
+  int tersandiPanjang = 0;
+  char hexTabel[] = "0123456789ABCDEF";
+  while (*masukNilaiSingkat) {
+    if (isalnum(*masukNilaiSingkat) || strchr("$-_.+!*'(),:@~#", *masukNilaiSingkat)) {
+      *tersandi++ = *masukNilaiSingkat;
+      tersandiPanjang++;
     } else {
-      encodedLen += 3; 
-      *encoded++ = '%';
-      *encoded++ = hexTable[(*inVal) >> 4];
-      *encoded++ = hexTable[*inVal & 0xf];
+      tersandiPanjang += 3; 
+      *tersandi++ = '%';
+      *tersandi++ = hexTabel[(*masukNilaiSingkat) >> 4];
+      *tersandi++ = hexTabel[*masukNilaiSingkat & 0xf];
     }
-    if (encodedLen >= maxSize) return false;  // Buffer overflow
-    inVal++;
+    if (tersandiPanjang >= ukuranDataMaksimum) return false;  // Penyangga overflow
+    masukNilaiSingkat++;
   }
-  *encoded = 0;
+  *tersandi = 0;
   return true;
 }
 
-void urlDecode(char* inVal) {
-  // Optimized: Precomputed constant-time lookup table (LUT) to eliminate generic bitwise
-  // and arithmetic operations in the hot loop, reducing CPU overhead during hex decoding.
+void urlDecode(char* masukNilaiSingkat) {
+  // Teroptimasi: Tabel pencarian konstanta-waktu yang telah diaputkan (LUT) untuk menghilangkan bitwise generik
+  // dan operasi aritmetik dalam loop panas, mengurangi CPU overhead selama hex decoding.
   static const uint8_t hexDecodeLUT[256] = {
       0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
       0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
@@ -243,30 +243,30 @@ void urlDecode(char* inVal) {
       0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
   };
 
-  // replace url encoded characters in-place
-  char* readPtr = inVal;
-  char* writePtr = inVal;
-  while (*readPtr) {
-    if (*readPtr == '%' && isxdigit((unsigned char)readPtr[1]) && isxdigit((unsigned char)readPtr[2])) {
-      char h1 = readPtr[1];
-      char h2 = readPtr[2];
+  // ganti karakter terkode url di tempat
+  char* bacaPenunjuk = masukNilaiSingkat;
+  char* tulisPenunjuk = masukNilaiSingkat;
+  while (*bacaPenunjuk) {
+    if (*bacaPenunjuk == '%' && isxdigit((unsigned char)bacaPenunjuk[1]) && isxdigit((unsigned char)bacaPenunjuk[2])) {
+      char h1 = bacaPenunjuk[1];
+      char h2 = bacaPenunjuk[2];
       int v1 = hexDecodeLUT[(unsigned char)h1];
       int v2 = hexDecodeLUT[(unsigned char)h2];
-      *writePtr++ = (char)((v1 << 4) | v2);
-      readPtr += 3;
-    } else if (*readPtr == '+') {
-      // + is encoded space in form data
-      *writePtr++ = ' ';
-      readPtr++;
+      *tulisPenunjuk++ = (char)((v1 << 4) | v2);
+      bacaPenunjuk += 3;
+    } else if (*bacaPenunjuk == '+') {
+      // + adalah ruang terkode dalam bentuk data
+      *tulisPenunjuk++ = ' ';
+      bacaPenunjuk++;
     } else {
-      *writePtr++ = *readPtr++;
+      *tulisPenunjuk++ = *bacaPenunjuk++;
     }
   }
-  *writePtr = 0;
+  *tulisPenunjuk = 0;
 }
 
 void listBuff (const uint8_t* b, size_t len) {
-  // output buffer content as hex, 16 bytes per line
+  // isi buffer keluaran sebagai hex, 16 bytes per baris
   if (!len || !b) LOG_WRN("Nothing to print");
   else {
     for (size_t i = 0; i < len; i += 16) {
@@ -277,91 +277,91 @@ void listBuff (const uint8_t* b, size_t len) {
   }
 }
 
-size_t isSubArray(uint8_t* haystack, uint8_t* needle, size_t hSize, size_t nSize) {
-  // find a subarray (needle) in another array (haystack)
-  size_t h = 0, n = 0; // Two pointers to traverse the arrays
-  // Traverse both arrays simultaneously
-  while (h < hSize && n < nSize) {
-    // If element matches, increment both pointers
+size_t isSubArray(uint8_t* haystack, uint8_t* needle, size_t hUkuranData, size_t nUkuranData) {
+  // cari subarray (needle) dalam array lain (haystack)
+  size_t h = 0, n = 0; // Dua penunjuk untuk melintasi array
+  // Antar kedua array secara bersamaan
+  while (h < hUkuranData && n < nUkuranData) {
+    // Jika elemen cocok, peningkatan kedua penunjuk
     if (haystack[h] == needle[n]) {
       h++;
       n++;
-      // If needle is completely traversed
-      if (n == nSize) return h; // position of end of needle
+      // Jika pin benar-benar melintasi
+      if (n == nUkuranData) return h; // Posisi akhir pin
     } else {
-      // if not, increment h and reset n
+      // jika tidak, peningkatan h dan reset n
       h = h - n + 1;
       n = 0;
     }
   }
-  return 0; // not found
+  return 0; // tidak ditemukan
 }
 
 void removeChar(char* s, char c) {
-  // remove specified character from string
-  int writer = 0, reader = 0;
-  while (s[reader]) {
-    if (s[reader] != c) s[writer++] = s[reader];
-    reader++;       
+  // hapus karakter yang dinyatakan dari string
+  int penulis = 0, pembaca = 0;
+  while (s[pembaca]) {
+    if (s[pembaca] != c) s[penulis++] = s[pembaca];
+    pembaca++;       
   }
-  s[writer] = 0;
+  s[penulis] = 0;
 }
 
 void replaceChar(char* s, char c, char r) {
-  // replace specified character in string
-  int reader = 0;
-  while (s[reader]) {
-    if (s[reader] == c) s[reader] = r;
-    reader++;
+  // ganti karakter yang dinyatakan dalam string
+  int pembaca = 0;
+  while (s[pembaca]) {
+    if (s[pembaca] == c) s[pembaca] = r;
+    pembaca++;
   }
 }
 
-char* fmtSize (uint64_t sizeVal) {
-  // format size according to magnitude
-   // rotating buffer pool to support up to 4 calls per format string
-  static char returnStr[4][24];
-  static uint8_t idx = 0;
-  char* buf = returnStr[idx++ & 3];
-  if (sizeVal < 50 * 1024) snprintf(buf, sizeof(returnStr[0]), "%llu bytes", (unsigned long long)sizeVal);
-  else if (sizeVal < ONEMEG) snprintf(buf, sizeof(returnStr[0]), "%lluKB", (unsigned long long)(sizeVal / 1024));
-  else if (sizeVal < ONEMEG * 1024) snprintf(buf, sizeof(returnStr[0]), "%0.1fMB", (double)(sizeVal) / ONEMEG);
-  else snprintf(buf, sizeof(returnStr[0]), "%0.1fGB", (double)(sizeVal) / (ONEMEG * 1024));
+char* fmtSize (uint64_t ukuranDataNilaiSingkat) {
+  // ukuran format sesuai dengan besarnya
+   // memutar buffer pool untuk mendukung hingga 4 panggilan per format string
+  static char kembaliTeks[4][24];
+  static uint8_t indeks = 0;
+  char* buf = kembaliTeks[indeks++ & 3];
+  if (ukuranDataNilaiSingkat < 50 * 1024) snprintf(buf, sizeof(kembaliTeks[0]), "%llu bytes", (unsigned long long)ukuranDataNilaiSingkat);
+  else if (ukuranDataNilaiSingkat < ONEMEG) snprintf(buf, sizeof(kembaliTeks[0]), "%lluKB", (unsigned long long)(ukuranDataNilaiSingkat / 1024));
+  else if (ukuranDataNilaiSingkat < ONEMEG * 1024) snprintf(buf, sizeof(kembaliTeks[0]), "%0.1fMB", (double)(ukuranDataNilaiSingkat) / ONEMEG);
+  else snprintf(buf, sizeof(kembaliTeks[0]), "%0.1fGB", (double)(ukuranDataNilaiSingkat) / (ONEMEG * 1024));
   return buf;
 }
 
 char* trim(char* str) {
-  // trim whitespace around string
+  // trim whitespace sekitar string
     char* start = str;
     char* end;
-    // Trim leading whitespace
+    // Trim memimpin whitespace
     while (*start && isspace((unsigned char)*start)) start++;
     if (*start == '\0') {
         *str = '\0';
         return str;
     }
-    // Trim trailing whitespace
+    // Trim tertinggal whitespace
     end = start + strlen(start) - 1;
     while (end > start && isspace((unsigned char)*end)) end--;
     *(end + 1) = '\0';
-    // Shift string back to original buffer if needed
+    // Shift string kembali ke buffer asli bila diperlukan
     if (start != str) memmove(str, start, end - start + 2);
     return str;
 }
 
-char* toCase(char *s, bool toLower) {
-  // convert supplied string to lower or upper case
-  for (char *p = s; *p; ++p) *p = toLower ? (char)tolower((unsigned char)*p) : (char)toupper((unsigned char)*p);
+char* toCase(char *s, bool keKecil) {
+  // ubah string yang diberikan ke huruf lebih rendah atau atas
+  for (char *p = s; *p; ++p) *p = keKecil ? (char)tolower((unsigned char)*p) : (char)toupper((unsigned char)*p);
   return s;
 }
 
-/********************** analog functions ************************/
+/********************** fungsi analog ************************/
 
-uint16_t smoothAnalog(int analogPin, int samples) {
-  // get averaged analog pin value 
+uint16_t smoothAnalog(int analogPin, int sampelTotal) {
+  // mendapatkan rata-rata nilai analog pin 
   uint32_t level = 0; 
   if (analogPin > 0) {
-    for (int j = 0; j < samples; j++) level += analogRead(analogPin); 
-    level /= samples;
+    for (int j = 0; j < sampelTotal; j++) level += analogRead(analogPin); 
+    level /= sampelTotal;
   }
   return level;
 }
@@ -371,50 +371,50 @@ void setupADC() {
   analogReadResolution(ADC_BITS);
 }
 
-float smoothSensor(float latestVal, float smoothedVal, float alpha) {
-  // simple Exponential Moving Average filter 
-  // where alpha between 0.0 (max smooth) and 1.0 (no smooth)
-  return (latestVal * alpha) + smoothedVal * (1.0f - alpha);
+float smoothSensor(float terbaruNilaiSingkat, float halusNilaiSingkat, float alpha) {
+  // filter Rata-rata Pengembang Eksponensial sederhana 
+  // dimana alfa diantara 0.0 (maksimalkan) dan 1.0 (tidak mulus)
+  return (terbaruNilaiSingkat * alpha) + halusNilaiSingkat * (1.0f - alpha);
 }
 
-// onboard chip temperature sensor
+// sensor suhu chip onboard
 #if CONFIG_IDF_TARGET_ESP32
 extern "C" {
-// Use internal on-chip temperature sensor (if present)
+// Gunakan internal pada sensor suhu chip (jika ada)
 uint8_t temprature_sens_read(); // sic
 }
 #elif CONFIG_IDF_TARGET_ESP32S3 || CONFIG_IDF_TARGET_ESP32C3 || CONFIG_IDF_TARGET_ESP32S2 || CONFIG_IDF_TARGET_ESP32P4
 #include "driver/temperature_sensor.h"
-static temperature_sensor_handle_t temp_sensor = NULL;
+static temperature_sensor_handle_t sementara_Sensor = NULL;
 #endif
 
 static void prepInternalTemp() {
 #if CONFIG_IDF_TARGET_ESP32S3 || CONFIG_IDF_TARGET_ESP32C3 || CONFIG_IDF_TARGET_ESP32S2 || CONFIG_IDF_TARGET_ESP32P4
-  // setup internal sensor
-  temperature_sensor_config_t temp_sensor_config = TEMPERATURE_SENSOR_CONFIG_DEFAULT(20, 100);
-  temperature_sensor_install(&temp_sensor_config, &temp_sensor);
-  temperature_sensor_enable(temp_sensor);
+  // setup sensor internal
+  temperature_sensor_config_t sementara_Sensor_Konfigurasi = TEMPERATURE_SENSOR_CONFIG_DEFAULT(20, 100);
+  temperature_sensor_install(&sementara_Sensor_Konfigurasi, &sementara_Sensor);
+  temperature_sensor_enable(sementara_Sensor);
 #endif
 }
 
 float readInternalTemp() {
-  float intTemp = NULL_TEMP;
+  float bulatSementara = NULL_TEMP;
 #if CONFIG_IDF_TARGET_ESP32
-  // convert on chip raw temperature in F to Celsius degrees
-  intTemp = (temprature_sens_read() - 32) / 1.8f;  // value of 55 means not present
+  // ubah pada chip suhu mentah dalam F ke suhu Celsius
+  bulatSementara = (temprature_sens_read() - 32) / 1.8f;  // nilai dari 55 berarti tidak ada
 #elif CONFIG_IDF_TARGET_ESP32S2 || CONFIG_IDF_TARGET_ESP32C3 || CONFIG_IDF_TARGET_ESP32S3 || CONFIG_IDF_TARGET_ESP32P4
-    temperature_sensor_get_celsius(temp_sensor, &intTemp); 
+    temperature_sensor_get_celsius(sementara_Sensor, &bulatSementara); 
 #endif
-  return intTemp;
+  return bulatSementara;
 }
 
 
 /****************** base 64 ******************/
 
-// Optimal Base64 Lookup Table
-// - constexpr: Evaluated at compile-time, placed in .rodata (Flash), no RAM usage.
-// - uint8_t: Matches the destination buffer type exactly, preventing implicit conversions.
-// - [64]: Exact size for 6-bit indices (0-63). No wasted null-terminator byte.
+// Tabel Pencarian Base64 Optimal
+// - constexpr: Dievaluasi pada waktu kompilasi, ditempatkan dalam .rodata (Flash), tidak ada penggunaan RAM.
+// - uint8_t: Cocok dengan tipe penyangga tujuan yang tepat, mencegah konversi implisit.
+// - 64: Ukuran tepat untuk 6-bit indikes (0-63). Tidak ada byte null-terminator yang terbuang.
 constexpr uint8_t BASE64_LUT[64] = {
     'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O', 'P',
     'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z', 'a', 'b', 'c', 'd', 'e', 'f',
@@ -422,35 +422,35 @@ constexpr uint8_t BASE64_LUT[64] = {
     'w', 'x', 'y', 'z', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '+', '/'
 };
 
-const uint8_t* encode64chunk(const uint8_t* inp, size_t valid_bytes) {
-  // Receive up to 3 bytes of input and return a 4-byte base64 buffer.
-  // valid_bytes must be 1, 2, or 3.
-  const size_t missing_bytes = 3 - valid_bytes;
-  thread_local static uint8_t b64[4]; // Thread-local to prevent race conditions
-  uint32_t buff = 0; // Hold up to 3 bytes as shifted 24 bits
+const uint8_t* encode64chunk(const uint8_t* inp, size_t valid_Bita) {
+  // Terima hingga tiga bita masukan dan hasilkan empat bita Base64.
+  // valid_byte harus 1, 2, atau 3.
+  const size_t hilang_Bita = 3 - valid_Bita;
+  thread_local static uint8_t b64[4]; // Thread-local untuk mencegah kondisi ras
+  uint32_t tampungan = 0; // Tahan sampai 3 byte sebagai bergeser 24 bit
 
-  // Unrolled shift input into buffer for maximum performance
-  if (valid_bytes > 0) {
-    buff |= ((uint32_t)inp[0]) << 16;
+  // Unrolled shift input ke buffer untuk kinerja maksimum
+  if (valid_Bita > 0) {
+    tampungan |= ((uint32_t)inp[0]) << 16;
   }
-  if (valid_bytes > 1) {
-    buff |= ((uint32_t)inp[1]) << 8;
+  if (valid_Bita > 1) {
+    tampungan |= ((uint32_t)inp[1]) << 8;
   }
-  if (valid_bytes > 2) {
-    buff |= ((uint32_t)inp[2]);
+  if (valid_Bita > 2) {
+    tampungan |= ((uint32_t)inp[2]);
   }
 
-  // Unrolled 6-bit output extraction and encoding
-  b64[0] = BASE64_LUT[(buff >> 18) & 0x3F];
-  b64[1] = BASE64_LUT[(buff >> 12) & 0x3F];
-  b64[2] = BASE64_LUT[(buff >> 6) & 0x3F];
-  b64[3] = BASE64_LUT[buff & 0x3F];
+  // Unrolled 6-bit output ekstraksi dan pengkodean
+  b64[0] = BASE64_LUT[(tampungan >> 18) & 0x3F];
+  b64[1] = BASE64_LUT[(tampungan >> 12) & 0x3F];
+  b64[2] = BASE64_LUT[(tampungan >> 6) & 0x3F];
+  b64[3] = BASE64_LUT[tampungan & 0x3F];
 
-  // Filler for last chunk if less than 3 valid bytes
-  if (missing_bytes > 0) {
+  // Pengisi untuk potongan terakhir bila kurang dari 3 bita yang valid
+  if (hilang_Bita > 0) {
     b64[3] = '=';
   }
-  if (missing_bytes > 1) {
+  if (hilang_Bita > 1) {
     b64[2] = '=';
   }
 
@@ -458,12 +458,12 @@ const uint8_t* encode64chunk(const uint8_t* inp, size_t valid_bytes) {
 }
 
 const char* encode64(const char* inp) {
-  // Helper to base64 encode strings up to 90 chars long.
-  thread_local static char encoded[121]; // Thread-safe space for 4/3 expansion + terminator
-  encoded[0] = '\0';
+  // Pembantu ke base64 encode string hingga panjang 90 karakter.
+  thread_local static char tersandi[121]; // Ruang terpisah tiap utas untuk ekspansi 4/3 dan penutup teks
+  tersandi[0] = '\0';
   
   if (inp == nullptr) {
-    return encoded;
+    return tersandi;
   }
 
   size_t len = strlen(inp);
@@ -472,53 +472,53 @@ const char* encode64(const char* inp) {
     len = 90;
   }
 
-  size_t outLen = 0;
+  size_t keluarPanjang = 0;
   for (size_t i = 0; i < len; i += 3) {
-    // Calculate valid bytes for this chunk (1, 2, or 3)
-    size_t valid_bytes = (len - i < 3) ? (len - i) : 3;
+    // Hitung byte yang valid untuk potongan ini (1, 2, atau 3)
+    size_t valid_Bita = (len - i < 3) ? (len - i) : 3;
     
-    // Copy 4 bytes from the chunk result
-    const uint8_t* chunk = encode64chunk((const uint8_t*)inp + i, valid_bytes);
-    encoded[outLen]     = (char)chunk[0];
-    encoded[outLen + 1] = (char)chunk[1];
-    encoded[outLen + 2] = (char)chunk[2];
-    encoded[outLen + 3] = (char)chunk[3];
+    // Salin 4 byte dari hasil potongan
+    const uint8_t* chunk = encode64chunk((const uint8_t*)inp + i, valid_Bita);
+    tersandi[keluarPanjang]     = (char)chunk[0];
+    tersandi[keluarPanjang + 1] = (char)chunk[1];
+    tersandi[keluarPanjang + 2] = (char)chunk[2];
+    tersandi[keluarPanjang + 3] = (char)chunk[3];
     
-    outLen += 4;
+    keluarPanjang += 4;
   }
   
-  encoded[outLen] = '\0';  
-  return encoded;
+  tersandi[keluarPanjang] = '\0';  
+  return tersandi;
 }
 
 
-/********************* LED Lamp Driver **********************/
+/********************* Driver Lampu LED **********************/
 
-// Single-colour (analogWrite), WS2812 / SK6812 (rgbLedWrite), 3-pin RGB (ledcWrite)
+// Warna-lajang (anlogWrite), WS2812 / SK6812 (RgbLedWrit), 3-pin RGB (ledcWrites)
 // DevStatus -> colour + blink, global perceptual brightness,
-// Use the widest-separated colors (Red, Yellow, Green, Cyan, Blue, Magenta) for important states
-// For single color LED the averages are Red/Green/Blue 85, Orange 98, Yellow 131, Lime 122, Cyan 170, Magenta 138, White 255.
+// Gunakan warna yang terlebar (Red, Kuning, Hijau, Cyan, Biru, Magenta) untuk negara-negara penting
+// Untuk satu warna LED rata-rata merah/Green / Biru 85, Orange 98, Kuning 131, Lime 122, Cyan 170, Magenta 138, White 255.
 //
 // s60sc 2026
 
-int lampPinG = -1; // RGB3Pin only (green)
-int lampPinB = -1; // RGB3Pin only (blue)
-int lampPin; // pin for single color LED, WS2812, 3 color RGB red
-uint8_t lampLevel; // brightness of on board lamp led 
-bool lampAuto = false; // if true in conjunction with pirUse and accelUse, switch on lamp when PIR or accelerometer activated at night
-bool lampNight; // if true, lamp comes on at night (not used)
-int lampMode; // how lamp is used
-int lampType = 0; // type of lamp LED 
-int lampActiveHi; // whether lamp lit when pulled Hi (true) or Lo (false)
+int lampuPinG = -1; // RGB3Pin saja (hijau)
+int lampuPinB = -1; // RGB3Pin saja (biru)
+int pinLampu; // pin untuk satu warna LED, WS2812, 3 warna merah RGB
+uint8_t tingkatLampu; // kecerahan lampu pada papan yang dikenyangkan 
+bool otomatisLampu = false; // jika benar bersama dengan piruse dan akselerometerGunakan, aktifkan lampu ketika PIR atau accelerometer diaktifkan pada malam hari
+bool malamLampu; // jika benar, lampu menyala di malam hari (tidak digunakan)
+int modeLampu; // bagaimana lampu digunakan
+int jenisLampu = 0; // tipe lampu LED 
+int lampuAktifHi; // dan apabila pelita di dinyalakan,
 
-// Multiples of 2 from Rapid blink duration
+// Kelipatan dua dari durasi kedipan cepat
 enum class Blink : uint8_t { Solid, Slow, Medium, Fast, Rapid, Count };
 enum class Color : uint8_t {
   Red, Orange, Yellow, Lime, Green, Teal, Cyan, 
   Azure, Blue, Violet, Magenta, White, Count
 };
 
-// Data types
+// Tipe data
 struct Rgb { uint8_t r, g, b; };
 
 struct LedStyle {
@@ -526,17 +526,17 @@ struct LedStyle {
   Blink blink;
 };
 
-TaskHandle_t ledHandle = NULL;
-static Brightness thisBright = (Brightness)lampLevel;
-static LedType thisLedType = (LedType)lampType;
-static DevStatus thisStatus = DevStatus::STARTING; // initial state  DevStatus enum must start with {READY, STARTING, FAILURE, ...
-static const uint32_t pwmFreqHz = 5000; // used by RGB3Pin and Mono
-static constexpr uint32_t kTickMs = 125; // duration of rapid blink in ms
-static bool lampInit = false;
+TaskHandle_t ledPegangan = NULL;
+static Brightness iniBright = (Brightness)tingkatLampu;
+static LedType iniLedJenis = (LedType)jenisLampu;
+static DevStatus iniStatusData = DevStatus::STARTING; // initial state  DevStatus enum must start with {READY, STARTING, FAILURE, ...
+static const uint32_t pwmFrekuensiHz = 5000; // digunakan oleh RGB3Pin dan Mono
+static constexpr uint32_t kTickMs = 125; // durasi berkedip cepat dalam ms
+static bool inisialisasiLampu = false;
 
-// Predeclared tables 
+// Tabel predeclared 
 constexpr Rgb kPalette[] = {
-  // must be in same order as enum Color
+  // harus dalam urutan yang sama sebagai warna enum
     /* Red     */ {255,   0,   0},
     /* Orange  */ {255,  40,   0},
     /* Yellow  */ {255, 140,   0},
@@ -553,8 +553,8 @@ constexpr Rgb kPalette[] = {
 static_assert(std::size(kPalette) == static_cast<size_t>(Color::Count), "kPalette must have one entry per Color");
 
 constexpr LedStyle kStyles[] = {
-  // DevStatus values applied in this order
-  // first entry should always be solid white if different states not used
+  // Nilai DevStatus diterapkan dalam urutan ini
+  // entri pertama harus selalu putih padat jika negara bagian berbeda tidak digunakan
   {Color::White,  Blink::Solid},
   {Color::Cyan,   Blink::Medium},
   {Color::Red,    Blink::Rapid},
@@ -566,67 +566,67 @@ constexpr LedStyle kStyles[] = {
 static_assert(std::size(kStyles) >= static_cast<size_t>(DevStatus::Count), "LedStyle must have an entry in order of each devStatus");
 
 // Perceived % -> scale, gamma 2.2: round(255 * p^2.2)
-constexpr uint8_t kBrightnessScale[] = { 0, 12, 55, 135, 255 };   // Off/Low/Medium/High/Full
-static_assert(std::size(kBrightnessScale) == static_cast<size_t>(Brightness::Count),
+constexpr uint8_t kBrightnessSkala[] = { 0, 12, 55, 135, 255 };   // Off/Low/Medium/High/Full
+static_assert(std::size(kBrightnessSkala) == static_cast<size_t>(Brightness::Count),
     "kBrightnessScale must have one entry per Brightness");
 
-constexpr uint8_t kBlinkToggleTicks[] = {
+constexpr uint8_t kBlinkToggleKetukan[] = {
   0,   // Solid
-  8,   // Slow   (toggle every 1000 ms)
-  4,   // Medium (toggle every 500 ms)
-  2,   // Fast   (toggle every 250 ms)
-  1    // Rapid  (toggle every 125 ms)
+  8,   // Lambat (toggle setiap 1000 ms)
+  4,   // Sedang (toggle setiap 500 ms)
+  2,   // Cepat (toggle setiap 250 ms)
+  1    // Rapid (toggle setiap 125 ms)
 };
-static_assert(std::size(kBlinkToggleTicks) == static_cast<size_t>(Blink::Count), "kBlinkToggleTicks must have one entry per Blink");
+static_assert(std::size(kBlinkToggleKetukan) == static_cast<size_t>(Blink::Count), "kBlinkToggleTicks must have one entry per Blink");
 
-// Lookup helpers 
+// Pencari bantuan 
 constexpr const LedStyle& styleFor(DevStatus s) { return kStyles[static_cast<size_t>(s)]; }
 constexpr Rgb rgbOf(Color c)                 { return kPalette[static_cast<size_t>(c)]; }
 
-constexpr uint8_t scaleChannel(uint8_t ch, uint8_t s) {
-  return static_cast<uint8_t>((ch * s + 127) / 255);
+constexpr uint8_t scaleChannel(uint8_t kanal, uint8_t s) {
+  return static_cast<uint8_t>((kanal * s + 127) / 255);
 }
 
 constexpr Rgb render(Color c, Brightness b) {
   const Rgb     p = rgbOf(c);
-  const uint8_t s = kBrightnessScale[static_cast<size_t>(b)];
+  const uint8_t s = kBrightnessSkala[static_cast<size_t>(b)];
   return { scaleChannel(p.r, s), scaleChannel(p.g, s), scaleChannel(p.b, s) };
 }
 
-// Single-colour LED: average of the (already brightness-scaled) channels
+// LED berwarna tunggal: rata-rata dari kanal (sudah menskalakan kecerahan)
 constexpr uint8_t monoLevel(const Rgb& c) {
   return static_cast<uint8_t>((c.r + c.g + c.b) / 3);
 }
 
 static_assert(monoLevel({255, 255, 255}) == 255, "White must map to full level");
 
-// Shared between API callers and ledTask (guarded by m_mux)
+// Berbagi antara penelepon API dan leadtask (dijaga oleh m_mux)
 portMUX_TYPE m_mux  = portMUX_INITIALIZER_UNLOCKED;
-Rgb          m_onColor     = {0, 0, 0};
-uint8_t      m_toggleTicks = 0;  // 0 = solid
-uint8_t      m_tickCount   = 0;
-bool         m_phaseOn     = true;
-bool         m_change      = false;   // change, redraw on next tick
+Rgb          m_AktifWarna     = {0, 0, 0};
+uint8_t      m_ToggleKetukan = 0;  // 0 = solid
+uint8_t      m_TickJumlahTotal   = 0;
+bool         m_FaseAktif     = true;
+bool         m_Perubahan      = false;   // ubah, redraw pada tick berikutnya
 
-// Output stage: called from ledTask (or ledInit before the task starts)
+// Panggung keluaran: dipanggil dari leadedTask (atau leadedInit sebelum tugas dimulai)
 void writeLed(const Rgb& c) {
-  switch (thisLedType) {
+  switch (iniLedJenis) {
     case LedType::WS2812:
-      rgbLedWrite(lampPin, c.r, c.g, c.b);
+      rgbLedWrite(pinLampu, c.r, c.g, c.b);
       break;
     case LedType::RGB3Pin: {
-      const uint8_t r = lampActiveHi ? 255 - c.r : c.r;
-      const uint8_t g = lampActiveHi ? 255 - c.g : c.g;
-      const uint8_t b = lampActiveHi ? 255 - c.b : c.b;
-      ledcWrite(lampPin, r);
-      ledcWrite(lampPinG, g);
-      ledcWrite(lampPinB, b);
+      const uint8_t r = lampuAktifHi ? 255 - c.r : c.r;
+      const uint8_t g = lampuAktifHi ? 255 - c.g : c.g;
+      const uint8_t b = lampuAktifHi ? 255 - c.b : c.b;
+      ledcWrite(pinLampu, r);
+      ledcWrite(lampuPinG, g);
+      ledcWrite(lampuPinB, b);
       break;
     }
     case LedType::Mono: 
     default: {
       const uint8_t v = monoLevel(c);
-      analogWrite(lampPin, lampActiveHi ? 255 - v : v);
+      analogWrite(pinLampu, lampuAktifHi ? 255 - v : v);
       break;
     }
   }
@@ -638,155 +638,155 @@ void ledTask(void*) {
 
   while (true) {
     vTaskDelayUntil(&lastWake, period);
-    bool doWrite = false;
-    Rgb  out;
+    bool jalankanTulis = false;
+    Rgb  keluar;
 
     portENTER_CRITICAL(&m_mux);
-    if (m_change) {  // new status or brightness
-      m_change = false;
-      doWrite = true;
-    } else if (m_toggleTicks != 0 && ++m_tickCount >= m_toggleTicks) {
-      m_tickCount = 0;
-      m_phaseOn   = !m_phaseOn;
-      doWrite     = true;
+    if (m_Perubahan) {  // status atau kecerahan baru
+      m_Perubahan = false;
+      jalankanTulis = true;
+    } else if (m_ToggleKetukan != 0 && ++m_TickJumlahTotal >= m_ToggleKetukan) {
+      m_TickJumlahTotal = 0;
+      m_FaseAktif   = !m_FaseAktif;
+      jalankanTulis     = true;
     }
-    out = m_phaseOn ? m_onColor : Rgb{0, 0, 0};
+    keluar = m_FaseAktif ? m_AktifWarna : Rgb{0, 0, 0};
     portEXIT_CRITICAL(&m_mux);
 
-    if (doWrite) writeLed(out);
+    if (jalankanTulis) writeLed(keluar);
   }
 }
 
-// Recompute task data from status + brightness; restart blink phase "on"
+// Hitung ulang data tugas dari status dan kecerahan. Mulai kedipan dalam keadaan menyala.
 void applyState() {
-  const LedStyle& st = styleFor(thisStatus);
-  const Rgb     on = render(st.color, thisBright);
-  const uint8_t tk = kBlinkToggleTicks[static_cast<size_t>(st.blink)];
+  const LedStyle& st = styleFor(iniStatusData);
+  const Rgb     on = render(st.color, iniBright);
+  const uint8_t tk = kBlinkToggleKetukan[static_cast<size_t>(st.blink)];
 
   portENTER_CRITICAL(&m_mux);
-  m_onColor     = on;
-  m_toggleTicks = tk;
-  m_tickCount   = 0;
-  m_phaseOn     = true;
-  m_change       = true;
+  m_AktifWarna     = on;
+  m_ToggleKetukan = tk;
+  m_TickJumlahTotal   = 0;
+  m_FaseAktif     = true;
+  m_Perubahan       = true;
   portEXIT_CRITICAL(&m_mux);
 }
 
-// Set device status: colour and blink rate come from the predeclared table.
+// Tata status perangkat: tingkat warna dan kedipan berasal dari tabel yang telah ditentukan sebelumnya.
 static void updateStatusLed(DevStatus s) {
-  thisStatus = s;
+  iniStatusData = s;
   applyState();
 }
 
 static void setLedBrightness(Brightness b) {
-  thisBright = b;
+  iniBright = b;
   applyState();
 }
 
 static void setupLamp() {
-  // setup lamp LED according to type
-  if (!lampInit) {
-    char val[12];
-    bool lampCfgChanged = false; // only rewrite configs.txt when the board values differ
+  // lampu setup LED sesuai dengan tipe
+  if (!inisialisasiLampu) {
+    char nilaiSingkat[12];
+    bool lampuSetelanBerubah = false; // hanya menulis ulang konfigurasi.txt ketika nilai papan berbeda
 #ifdef LED_GPIO_NUM
-    lampCfgChanged = (lampPin != LED_GPIO_NUM);
-    lampPin = LED_GPIO_NUM;
-    snprintf(val, sizeof(val), "%d", lampPin);
+    lampuSetelanBerubah = (pinLampu != LED_GPIO_NUM);
+    pinLampu = LED_GPIO_NUM;
+    snprintf(nilaiSingkat, sizeof(nilaiSingkat), "%d", pinLampu);
 #if !defined(STANDALONE)
-    updateConfigVect("lampPin", val);
+    updateConfigVect("lampPin", nilaiSingkat);
 #endif
 #endif // LED_GPIO_NUM
 #ifdef USE_WS2812
-    if (lampType != (int)LedType::WS2812) lampCfgChanged = true;
-    lampType = (int)LedType::WS2812;
+    if (jenisLampu != (int)LedType::WS2812) lampuSetelanBerubah = true;
+    jenisLampu = (int)LedType::WS2812;
 #else
-    if (lampType == 0) lampType = (int)LedType::Mono;
+    if (jenisLampu == 0) jenisLampu = (int)LedType::Mono;
 #endif
-    snprintf(val, sizeof(val), "%d", lampType);
+    snprintf(nilaiSingkat, sizeof(nilaiSingkat), "%d", jenisLampu);
 #if !defined(STANDALONE)
-    updateConfigVect("lampType", val);
+    updateConfigVect("lampType", nilaiSingkat);
 #endif
-    thisLedType = (LedType)lampType;
-    char lampStr[16];
-    if (lampPin) {
-      // hardware setup
-      switch (thisLedType) {
+    iniLedJenis = (LedType)jenisLampu;
+    char teksLampu[16];
+    if (pinLampu) {
+      // setup perangkat keras
+      switch (iniLedJenis) {
         case LedType::RGB3Pin:
-          ledcAttach(lampPin, pwmFreqHz, 8);
-          ledcAttach(lampPinG, pwmFreqHz, 8);
-          ledcAttach(lampPinB, pwmFreqHz, 8);
-          snprintf(lampStr, sizeof(lampStr), "RGB3Pin");
+          ledcAttach(pinLampu, pwmFrekuensiHz, 8);
+          ledcAttach(lampuPinG, pwmFrekuensiHz, 8);
+          ledcAttach(lampuPinB, pwmFrekuensiHz, 8);
+          snprintf(teksLampu, sizeof(teksLampu), "RGB3Pin");
           break;
         case LedType::WS2812:
-          // rgbLedWrite() sets up RMT on first call
-          snprintf(lampStr, sizeof(lampStr), "WS2812");
+          // rgbLedWrite() menyiapkan RMT pada panggilan pertama
+          snprintf(teksLampu, sizeof(teksLampu), "WS2812");
           break;
         case LedType::Mono:
         default:
-          analogWriteResolution(lampPin, 8);  // 8 bit
-          analogWriteFrequency(lampPin, pwmFreqHz);
-          snprintf(lampStr, sizeof(lampStr), "Mono");
+          analogWriteResolution(pinLampu, 8);  // 8 bit
+          analogWriteFrequency(pinLampu, pwmFrekuensiHz);
+          snprintf(teksLampu, sizeof(teksLampu), "Mono");
           break;
       }
       applyState();
-      m_change = false;
-      writeLed(m_onColor);  // initial state
-      if (ledHandle == NULL) {
-        if (xTaskCreateWithCaps(&ledTask, "ledTask", LED_STACK_SIZE, NULL, LED_PRI, &ledHandle, STACK_MEM) != pdPASS) {
+      m_Perubahan = false;
+      writeLed(m_AktifWarna);  // keadaan awal
+      if (ledPegangan == NULL) {
+        if (xTaskCreateWithCaps(&ledTask, "ledTask", LED_STACK_SIZE, NULL, LED_PRI, &ledPegangan, STACK_MEM) != pdPASS) {
           LOG_ERR("Failed to create ledTask");
-          return; // Do not set lampInit to true if task creation fails
+          return; // Jangan set lampin ke true jika pembuatan tugas gagal
         }
       }
-      lampInit = true;
-      if (lampLevel > 0) setLedBrightness ((Brightness)lampLevel);
-      // show lamp status during startup if off
+      inisialisasiLampu = true;
+      if (tingkatLampu > 0) setLedBrightness ((Brightness)tingkatLampu);
+      // tampilkan status lampu selama startup jika mati
       else {
-        Brightness b = (lampType == (int)LedType::Mono) ? Brightness::High : Brightness::Low;
+        Brightness b = (jenisLampu == (int)LedType::Mono) ? Brightness::High : Brightness::Low;
         setLedBrightness(b);
       }
  #ifdef LED_GPIO_NUM
-      if (lampCfgChanged) updateStatus("save", "0", true);
+      if (lampuSetelanBerubah) updateStatus("save", "0", true);
  #endif
-      LOG_INF("%s LED available on pin %d", lampStr, lampPin);
+      LOG_INF("%s LED available on pin %d", teksLampu, pinLampu);
     }
   } 
 }
 
 void setLamp(DevStatus s) {
-  // control lamp status
-  if (lampPin) {
-    if (!lampInit) setupLamp();
-    if (lampInit) updateStatusLed(s);
+  // kontrol status lampu
+  if (pinLampu) {
+    if (!inisialisasiLampu) setupLamp();
+    if (inisialisasiLampu) updateStatusLed(s);
   }
 }
 
-void setLamp(uint8_t newLampLevel) {
-  // Set overall brightness (perceptually scaled)
-  setLedBrightness((Brightness)newLampLevel);
+void setLamp(uint8_t baruLampuTingkat) {
+  // Atur kecerahan keseluruhan (perseptase skala)
+  setLedBrightness((Brightness)baruLampuTingkat);
 }
 
-void twinkleLed(uint8_t ledPin, uint16_t interval, uint8_t blinks) {
-  // twinkle led, for given number of blinks, 
-  //  with given interval in ms between blinks
-  bool ledState = true;
+void twinkleLed(uint8_t ledPin, uint16_t jeda, uint8_t blinks) {
+  // Lampu berkilat, untuk sejumlah kedipan, 
+  //  dengan jeda yang diberikan dalam ms antara blinks
+  bool ledKeadaan = true;
   for (int i=0; i<blinks*2; i++) {
-    digitalWrite(ledPin, ledState);
-    delay(interval);
-    ledState = !ledState;
+    digitalWrite(ledPin, ledKeadaan);
+    delay(jeda);
+    ledKeadaan = !ledKeadaan;
   }
 }
 
-/****************** startup, send device to sleep (light or deep), restart ******************/
+/****************** startup, kirim perangkat untuk tidur (cahaya atau dalam), start ulang ******************/
 
 #include <esp_wifi.h>
 
-void doRestart(const char* restartStr) {
-  LOG_ALT("Controlled restart: %s", restartStr);
+void doRestart(const char* mulaiUlangTeks) {
+  LOG_ALT("Controlled restart: %s", mulaiUlangTeks);
 #ifdef ISCAM
   appShutdown();
 #endif
 #if INCLUDE_MQTT
-  if (mqtt_active) stopMqttClient();
+  if (mqtt_Aktif) stopMqttClient();
 #endif  
   resetCrashLoop();
   flush_log(true); // SD
@@ -795,48 +795,48 @@ void doRestart(const char* restartStr) {
   ESP.restart();
 }
 
-static void sleepTimer(bool startCycle) {
-  // go into deep sleep for defined time
-  // maximum sleep time is c. 2 hours, so multiple sleep cycles needed for long durations
-  if (startCycle) remainingSeconds = deepSleepTimer;
-  if (remainingSeconds > 0) {
-    uint32_t sleepNow = min(remainingSeconds, (uint32_t)3600); // use 1 hour (3600 secs)  as sleep cycle duration
-    remainingSeconds -= sleepNow;
-    esp_sleep_enable_timer_wakeup((uint64_t)sleepNow * 1000000ULL); // in micro secs
+static void sleepTimer(bool siklusAwal) {
+  // pergi ke dalam tidur dalam untuk waktu didefinisikan
+  // maksimum waktu tidur adalah c. 2 jam, sehingga beberapa siklus tidur dibutuhkan selama durasi yang panjang
+  if (siklusAwal) tersisaJumlahDetik = lelapTidurPewaktu;
+  if (tersisaJumlahDetik > 0) {
+    uint32_t tidurSekarang = min(tersisaJumlahDetik, (uint32_t)3600); // gunakan 1 jam (3600 detik) sebagai durasi siklus tidur
+    tersisaJumlahDetik -= tidurSekarang;
+    esp_sleep_enable_timer_wakeup((uint64_t)tidurSekarang * 1000000ULL); // dalam detik mikro
     esp_deep_sleep_start();
   }
 }
 
-void goToSleep(bool deepSleep) {
+void goToSleep(bool lelapTidur) {
 #if !CONFIG_IDF_TARGET_ESP32C3 && !CONFIG_IDF_TARGET_ESP32P4
-  // if deep sleep, restarts with reset
-  // if light sleep, restarts by continuing this function
-  LOG_INF("Going into %s sleep", deepSleep ? "deep" : "light");
+  // jika tidur dalam, restart dengan reset
+  // jika tidur ringan, restart dengan melanjutkan fungsi ini
+  LOG_INF("Going into %s sleep", lelapTidur ? "deep" : "light");
   delay(100);
-  if (deepSleep) { 
-    if (wakePin >= 0) {
-      // wakeup on pin low (0) or high (1)
-      // needs to be RTC pin and support input pullup/down
-      // Boot button can be used as manual wake pin
-      // To use LDR or TDR on wake pin, connect it between pin and 3V3
-      // uses internal pulldown resistor as voltage divider
-      // but may need to add external pull down between pin
-      // and GND to alter required level for wakeup
-      pinMode(wakePin, wakeLevel == 0 ? INPUT_PULLUP : INPUT_PULLDOWN);
-      esp_sleep_enable_ext0_wakeup((gpio_num_t)wakePin, wakeLevel);
+  if (lelapTidur) { 
+    if (bangunPin >= 0) {
+      // bangun pada pin rendah (0) atau tinggi (1)
+      // perlu pin RTC dan dukungan pullup/down masukan
+      // Tombol boot dapat digunakan sebagai peniti manual
+      // Untuk menggunakan LDR atau TDR pada pin wake, hubungkan antara pin dan 3V3
+      // menggunakan daya tarik internal resistor sebagai penembus tegangan
+      // tetapi mungkin perlu menambahkan eksternal tarik ke bawah antara pin
+      // dan GND untuk mengubah tingkat yang diperlukan untuk bangun
+      pinMode(bangunPin, bangunTingkat == 0 ? INPUT_PULLUP : INPUT_PULLDOWN);
+      esp_sleep_enable_ext0_wakeup((gpio_num_t)bangunPin, bangunTingkat);
       esp_deep_sleep_start();
-    } else if (deepSleepTimer) sleepTimer(true); // use timer
-    // no action if no wake pin or timer
+    } else if (lelapTidurPewaktu) sleepTimer(true); // gunakan timer
+    // tidak ada aksi jika tidak ada pin bangun atau timer
   } else {
-    // light sleep
+    // tidur ringan
     esp_wifi_stop();
-    // wakeup on selected pin
-    if (wakePin >= 0) gpio_wakeup_enable((gpio_num_t)wakePin, wakeLevel == 0 ? GPIO_INTR_LOW_LEVEL : GPIO_INTR_HIGH_LEVEL); 
+    // bangun pada pin yang dipilih
+    if (bangunPin >= 0) gpio_wakeup_enable((gpio_num_t)bangunPin, bangunTingkat == 0 ? GPIO_INTR_LOW_LEVEL : GPIO_INTR_HIGH_LEVEL); 
     esp_light_sleep_start();
   }
-  // light sleep restarts here
+  // tidur ringan restart di sini
   LOG_INF("Light sleep wakeup");
-  if (netMode != 1) esp_wifi_start();
+  if (jaringanMode != 1) esp_wifi_start();
 #else
   LOG_WRN("This function not compatible with ESP32-C3");
 #endif
@@ -844,19 +844,19 @@ void goToSleep(bool deepSleep) {
 
 static void statusCheckTask(void* parameter) {
   while (true) {
-    // regular status checks
+    // pemeriksaan status reguler
     ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
-    checkDataFiles(); // returns at once when done, retries a failed download
-    if (appSetupDone) doAppPing(timeSynchronized);
+    checkDataFiles(); // kembali sekaligus ketika dilakukan, retries unduhan gagal
+    if (aplikasiPersiapanSelesai) doAppPing(waktuSinkron);
     checkScheduledRestart();
 #if INCLUDE_MQTT
-    if (mqtt_active) startMqttClient();
+    if (mqtt_Aktif) startMqttClient();
 #endif
   }
 }
 
 void runStatusCheck() {
-  if (statusCheckHandle) xTaskNotifyGive(statusCheckHandle);
+  if (statusDataPeriksaPegangan) xTaskNotifyGive(statusDataPeriksaPegangan);
 }
 
 bool checkAppReady() {
@@ -864,53 +864,53 @@ bool checkAppReady() {
     esp_log_level_set("*", ESP_LOG_NONE); // suppress ESP_LOG_ERROR messages
     logReleaseEspLog();
   }
-  // an app that sets it itself in appSetup() keeps its periodic retries (doAppPing) running after e.g. one failed boot download
-  bool ok = !startupFailure[0];
-  if (ok) appSetupDone = true;
-  if (!ok) LOG_WRN("%s", startupFailure);
+  // Aplikasi yang mengaturnya melalui appSetup() tetap mencoba secara berkala melalui doAppPing
+  bool ok = !awalSistemKegagalan[0];
+  if (ok) aplikasiPersiapanSelesai = true;
+  if (!ok) LOG_WRN("%s", awalSistemKegagalan);
   ok ? setLamp(DevStatus::READY) : setLamp(DevStatus::FAILURE);
   return ok;
 }
 
 bool utilsStartup() {
-  bool res = false;
+  bool hasilOperasi = false;
   initBrownout();
   sleepTimer(false);
 #if CONFIG_IDF_TARGET_ESP32S3 || CONFIG_IDF_TARGET_ESP32P4
   STACK_MEM = psramFound() ? MALLOC_CAP_SPIRAM : MALLOC_CAP_INTERNAL;
 #else
-  // Original ESP32 must use internal memory for stacks
+  // ESP32 asli harus menggunakan internal memori untuk stacks
   STACK_MEM = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
 #endif
   logSetup();
 #ifdef NEED_PSRAM
   if (psramFound()) {
     if (ESP.getPsramSize() < MIN_PSRAM * ONEMEG) 
-      snprintf(startupFailure, SF_LEN, STARTUP_FAIL "App needs at least %dMB PSRAM", MIN_PSRAM);
-  } else snprintf(startupFailure, SF_LEN, STARTUP_FAIL "Need PSRAM to be enabled");
-  if (startupFailure[0]) LOG_WRN("%s", startupFailure);
+      snprintf(awalSistemKegagalan, SF_LEN, STARTUP_FAIL "App needs at least %dMB PSRAM", MIN_PSRAM);
+  } else snprintf(awalSistemKegagalan, SF_LEN, STARTUP_FAIL "Need PSRAM to be enabled");
+  if (awalSistemKegagalan[0]) LOG_WRN("%s", awalSistemKegagalan);
 #endif
 
   prepInternalTemp();
-  if (jsonBuff == NULL) jsonBuff = psramFound() ? (char*)ps_malloc(JSON_BUFF_LEN) : (char*)malloc(JSON_BUFF_LEN);
+  if (tampunganJson == NULL) tampunganJson = psramFound() ? (char*)ps_malloc(JSON_BUFF_LEN) : (char*)malloc(JSON_BUFF_LEN);
   LOG_INF("Compiled with arduino-esp32 v%s", ESP_ARDUINO_VERSION_STR);
-  // prep storage
-  res = startStorage();
-  // Load saved user configuration
-  if (res) res = loadConfig();
+  // persiapkan penyimpanan
+  hasilOperasi = startStorage();
+  // Muat konfigurasi pengguna yang disimpan
+  if (hasilOperasi) hasilOperasi = loadConfig();
   setupLamp();
   setLamp(DevStatus::STARTING);
 #ifdef DEV_ONLY
   devSetup();
 #endif
-  if (statusCheckHandle == NULL) {
-    if (!strcmp(storageType, "SD_MMC")) xTaskCreateWithCaps(&statusCheckTask, "statusCheckTask", STATUS_STACK_SIZE, NULL, STATUS_PRI, &statusCheckHandle, STACK_MEM);
-    else xTaskCreate(&statusCheckTask, "statusCheckTask", STATUS_STACK_SIZE, NULL, STATUS_PRI, &statusCheckHandle); // cant use PSRAM as SPI conflict with flash storage
+  if (statusDataPeriksaPegangan == NULL) {
+    if (!strcmp(penyimpananJenis, "SD_MMC")) xTaskCreateWithCaps(&statusCheckTask, "statusCheckTask", STATUS_STACK_SIZE, NULL, STATUS_PRI, &statusDataPeriksaPegangan, STACK_MEM);
+    else xTaskCreate(&statusCheckTask, "statusCheckTask", STATUS_STACK_SIZE, NULL, STATUS_PRI, &statusDataPeriksaPegangan); // tidak dapat menggunakan PSRAM sebagai konflik SPI dengan penyimpanan flash
   } 
-  return res;
+  return hasilOperasi;
 }
 
-// catch software resets due to brownouts
+// menangkap perangkat lunak reset karena brownouts
 //https://github.com/espressif/esp-idf/blob/master/components/esp_system/port/brownout.c
 
 #if !CONFIG_IDF_TARGET_ESP32P4
@@ -923,37 +923,37 @@ bool utilsStartup() {
 
 #define BROWNOUT_DET_LVL 7
 
-IRAM_ATTR static void notifyBrownout(void *arg) {
-  esp_cpu_stall(!xPortGetCoreID());  // Stop the other core.
+IRAM_ATTR static void notifyBrownout(void *argumen) {
+  esp_cpu_stall(!xPortGetCoreID());  // Hentikan inti lainnya.
   esp_reset_reason_set_hint(ESP_RST_BROWNOUT);
-  brownoutStatus = 'B';
-  esp_restart_noos(); // dirty reboot
+  turunTeganganStatusData = 'B';
+  esp_restart_noos(); // reboot kotor
 }
 
 static void initBrownout() {
-  // brownout warning only output once to prevent bootloop
-  if (brownoutStatus == 'R') LOG_WRN("Brownout warning previously notified");
-  else if (brownoutStatus == 'B') {
+  // Peringatan brownout hanya keluaran sekali untuk mencegah bootloop
+  if (turunTeganganStatusData == 'R') LOG_WRN("Brownout warning previously notified");
+  else if (turunTeganganStatusData == 'B') {
     LOG_WRN("Brownout occurred due to inadequate power supply");
-    brownoutStatus = 'R';
+    turunTeganganStatusData = 'R';
   } else {
-    brownout_hal_config_t cfg = {
+    brownout_hal_config_t setelan = {
       .threshold = BROWNOUT_DET_LVL,
       .enabled = true,
       .reset_enabled = false,
       .flash_power_down = true,
       .rf_power_down = true,
     };
-    brownout_hal_config(&cfg);
+    brownout_hal_config(&setelan);
     brownout_ll_intr_clear();
     rtc_isr_register(notifyBrownout, NULL, RTC_CNTL_BROWN_OUT_INT_ENA_M, RTC_INTR_FLAG_IRAM);
     brownout_ll_intr_enable(true);
-    brownoutStatus = 0; 
+    turunTeganganStatusData = 0; 
   }
 }
 #else
 static void initBrownout() {
-  // ESP32-P4 uses LP_ANA/LP_SYS rather than legacy RTC_CNTL; rely on IDF default brownout handling
-  brownoutStatus = 0;
+  // ESP32-P4 memakai LP_ANA dan LP_SYS. Gunakan penanganan penurunan tegangan bawaan IDF.
+  turunTeganganStatusData = 0;
 }
 #endif

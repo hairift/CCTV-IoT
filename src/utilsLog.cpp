@@ -1,14 +1,9 @@
-
-/*********************** Remote loggging ***********************/
 /*
- * Log mode selection in user interface: 
- * false : log to serial / web monitor only
- * true  : also saves log on SD card. To download the log generated, either:
- *  - To view the log, press Show Log button on the browser
- * - To clear the log file contents, on log web page press Clear Log link
- *
- * s60sc 2026
- */
+Log tersedia di monitor serial dan web. Aktifkan pencatatan ke kartu SD
+untuk menyimpan log. Gunakan tab Log sistem untuk membaca atau menghapusnya.
+
+s60sc 2026
+*/
 
 #include "appGlobals.h"
 #include "esp_memory_utils.h"
@@ -17,52 +12,52 @@
 // configuration
 #define MAX_OUT_BODY 128
 #define MAX_OUT_FULL 192
-#define LOG_POOL_SIZE 8  // messages that can be in flight
+#define LOG_POOL_SIZE 8  // Batas pesan yang sedang diproses
 
-static logEntry_t s_pool[LOG_POOL_SIZE];       // .bss, not stack
-static QueueHandle_t s_free_q = NULL;
+static logEntry_t s_pool[LOG_POOL_SIZE];       // .bss, bukan stack
+static QueueHandle_t s_Bebas_Q = NULL;
 static QueueHandle_t s_filled_q = NULL;
 
-#define HWM_MIN 32 // less than these bytes with debug exception probably indicates stack overflow
-#define HWM_MAX 128 // more than these bytes with debug exception probably indicates printf formatting causing break
+#define HWM_MIN 32 // Nilai di bawah ambang ini saat terjadi galat dapat menandakan luapan tumpukan
+#define HWM_MAX 128 // Nilai di atas ambang ini saat terjadi galat dapat menandakan kesalahan format printf
 #define WRITE_CACHE_CYCLE 5
-TaskHandle_t logHandle = NULL;
+TaskHandle_t peganganLog = NULL;
 
-bool sdLog = false; // log to SD
-int logType = 0; // which log contents to display (0 : ram, 1 : sd)
-static FILE* log_remote_fp = NULL;
-static uint32_t counter_write = 0;
-bool monitorOpen = true;
+bool sdLog = false; // log ke SD
+int jenisLog = 0; // isi log mana yang ditampilkan (0: ram, 1: sd)
+static FILE* log_JarakJauh_Fp = NULL;
+static uint32_t pencacah_Tulis = 0;
+bool pemantauTerbuka = true;
 bool dbgVerbose = false;
-// allow any startup failures to be reported via browser for remote devices
-char startupFailure[SF_LEN] = {0};
-static char brownoutStatus;
+// mengijinkan kegagalan awalan yang akan dilaporkan melalui peramban bagi perangkat remote
+char awalSistemKegagalan[SF_LEN] = {0};
+static char turunTeganganStatusData;
 
-// RAM memory based logging in RTC slow memory (cannot init)
-RTC_NOINIT_ATTR char messageLog[RAM_LOG_LEN];
-RTC_NOINIT_ATTR uint16_t mlogEnd;
+// Memori RAM berbasis loging di RTC memori lambat (tidak dapat init)
+RTC_NOINIT_ATTR char logIsiPesan[RAM_LOG_LEN];
+RTC_NOINIT_ATTR uint16_t mlogAkhir;
 static RTC_NOINIT_ATTR uint32_t crashLoop;
-static RTC_NOINIT_ATTR uint32_t crashCount; // local change: consecutive unstable boots
-bool safeMode = false; // local change: web server only (app not started) after repeated crashes
-static RTC_NOINIT_ATTR uint32_t backtrace[60]; // array of backtrace addresses
-static RTC_NOINIT_ATTR size_t btLen; // number of backtrace entries
-static RTC_NOINIT_ATTR char btReason[64]; // reason for panic
-static RTC_NOINIT_ATTR char btTask[20]; // task name
+static RTC_NOINIT_ATTR uint32_t crashJumlahTotal; // perubahan lokal: sepatu bot tidak stabil berturut-turut
+bool amanModeMode = false; // perubahan lokal: server web hanya (app tidak dimulai) setelah berulang kali crash
+static RTC_NOINIT_ATTR uint32_t backtrace[60]; // array dari alamat backtrace
+static RTC_NOINIT_ATTR size_t btLen; // jumlah dari masukan backtrace
+static RTC_NOINIT_ATTR char btAlasan[64]; // alasan untuk panik
+static RTC_NOINIT_ATTR char btTugas[20]; // nama tugas
 static RTC_NOINIT_ATTR int btCore; // cpu core id
-static RTC_NOINIT_ATTR uint32_t btHWM; // high water mark bytes left
-static RTC_NOINIT_ATTR uint32_t haveTrace; // boolean
+static RTC_NOINIT_ATTR uint32_t btHWM; // tanda air tinggi byte kiri
+static RTC_NOINIT_ATTR uint32_t punyaTrace; // boolean
 
 // ====================================================================
-// Per-level decoration
+// Dekorasi per tingkat
 // ====================================================================
 struct levelStyle_t {
   const char* identifier;
-  const char* color;     // ANSI start sequence, "" for none
-  bool useFunc; // true for function name, false for filename:lineno
+  const char* color;     // ANSI memulai urutan, "" untuk tidak ada
+  bool useFunc; // true untuk nama fungsi, false untuk nama berkas:lineno
 };
 
 static const levelStyle_t k_style[] = {
-              // identifier, color, function or file:line
+              // identifier, warna, fungsi atau berkas:line
   /* RAW     */ { "", "", false},
   /* CMD     */ { "", "", false},
   /* ERROR   */ { "ERROR ", "\033[0;31m", false},   // red
@@ -75,17 +70,17 @@ static const levelStyle_t k_style[] = {
 static_assert(sizeof(k_style) / sizeof(k_style[0]) == LOG_LEVEL_VERBOSE + 1, "style table size");
 
 
-// persistent log management
+// manajemen log persisten
 
 void resetCrashLoop() {
   crashLoop = 0;
-  crashCount = 0;
+  crashJumlahTotal = 0;
 }
 
 static void bootTimerCb(TimerHandle_t t) {
-  // a boot that survived 2 min is stable; safe mode retries a normal start after 10 min
+  // Setelah dua menit pengaktifan dianggap stabil. Mode aman mencoba kembali setelah sepuluh menit.
   resetCrashLoop();
-  if (safeMode) esp_restart(); // timer task: no logging / delays here
+  if (amanModeMode) esp_restart(); // tugas timer: tidak ada logging / penundaan disini
   xTimerDelete(t, 0);
 }
 
@@ -93,61 +88,61 @@ void logLine() {
   LOG_RAW(" \n");
 }
 
-int getLogStartPtr(int mlogEnd) {
-  // skip over nulls
-  int startPtr = mlogEnd;
-  while (messageLog[startPtr] == 0) {
-    startPtr++;
-    if (startPtr >= RAM_LOG_LEN) startPtr = 0;
-    if (startPtr == mlogEnd) break;
+int getLogStartPtr(int mlogAkhir) {
+  // lewati saja sampai kosong
+  int penunjukAwal = mlogAkhir;
+  while (logIsiPesan[penunjukAwal] == 0) {
+    penunjukAwal++;
+    if (penunjukAwal >= RAM_LOG_LEN) penunjukAwal = 0;
+    if (penunjukAwal == mlogAkhir) break;
   }
-  return startPtr;
+  return penunjukAwal;
 }
 
-void saveRamLog(const char* ramLogName) {
-  // save ramlog to storage 
-  File ramFile = STORAGE.open(ramLogName, FILE_WRITE);
-  int startPtr = getLogStartPtr(mlogEnd);
-  int endPtr = mlogEnd;  
+void saveRamLog(const char* ramLogNama) {
+  // simpan  ramlog ke penyimpanan 
+  File ramBerkas = STORAGE.open(ramLogNama, FILE_WRITE);
+  int penunjukAwal = getLogStartPtr(mlogAkhir);
+  int penunjukAkhir = mlogAkhir;  
 
-  // write log in chunks
+  // tulis log dalam potongan
   do {
-    int maxChunk = startPtr < endPtr ? endPtr - startPtr : RAM_LOG_LEN - startPtr;
-    size_t chunkSize = std::min(CHUNKSIZE, maxChunk);    
-    if (chunkSize > 0) ramFile.write((uint8_t*)messageLog + startPtr, chunkSize);
-    startPtr += chunkSize;
-    if (startPtr >= RAM_LOG_LEN) startPtr = 0;
+    int potonganMaksimum = penunjukAwal < penunjukAkhir ? penunjukAkhir - penunjukAwal : RAM_LOG_LEN - penunjukAwal;
+    size_t potonganUkuranData = std::min(CHUNKSIZE, potonganMaksimum);    
+    if (potonganUkuranData > 0) ramBerkas.write((uint8_t*)logIsiPesan + penunjukAwal, potonganUkuranData);
+    penunjukAwal += potonganUkuranData;
+    if (penunjukAwal >= RAM_LOG_LEN) penunjukAwal = 0;
     delay(1);
-  } while (startPtr != endPtr);
-  ramFile.close();
+  } while (penunjukAwal != penunjukAkhir);
+  ramBerkas.close();
 }
 
 static void ramLogClear() {
-  mlogEnd = 0;
-  memset(messageLog, 0, RAM_LOG_LEN);
+  mlogAkhir = 0;
+  memset(logIsiPesan, 0, RAM_LOG_LEN);
 }
   
-static void ramLogStore(const char* outBuf, size_t msgLen) {
-  // save log entry in ram buffer
-  if (mlogEnd + msgLen >= RAM_LOG_LEN) {
-    // log needs to roll around cyclic buffer
-    uint16_t firstPart = RAM_LOG_LEN - mlogEnd;
-    memcpy(messageLog + mlogEnd, outBuf, firstPart);
-    msgLen -= firstPart;
-    memcpy(messageLog, outBuf + firstPart, msgLen);
-    mlogEnd = 0;
-  } else memcpy(messageLog + mlogEnd, outBuf, msgLen);
-  mlogEnd += msgLen;
+static void ramLogStore(const char* keluarWadah, size_t pesanPanjang) {
+  // simpan log masukan dalam buffer ram
+  if (mlogAkhir + pesanPanjang >= RAM_LOG_LEN) {
+    // log perlu menggulung buffer siklik
+    uint16_t bagianPertama = RAM_LOG_LEN - mlogAkhir;
+    memcpy(logIsiPesan + mlogAkhir, keluarWadah, bagianPertama);
+    pesanPanjang -= bagianPertama;
+    memcpy(logIsiPesan, keluarWadah + bagianPertama, pesanPanjang);
+    mlogAkhir = 0;
+  } else memcpy(logIsiPesan + mlogAkhir, keluarWadah, pesanPanjang);
+  mlogAkhir += pesanPanjang;
 }
 
-void flush_log(bool andClose) {
-  if (log_remote_fp != NULL) {
-    fsync(fileno(log_remote_fp));  
-    fflush(log_remote_fp);
-    if (andClose) {
+void flush_log(bool andTutup) {
+  if (log_JarakJauh_Fp != NULL) {
+    fsync(fileno(log_JarakJauh_Fp));  
+    fflush(log_JarakJauh_Fp);
+    if (andTutup) {
       LOG_INF("Closed SD file for logging");
-      fclose(log_remote_fp);
-      log_remote_fp = NULL;
+      fclose(log_JarakJauh_Fp);
+      log_JarakJauh_Fp = NULL;
     } else delay(1000);
   }  
 }
@@ -155,10 +150,10 @@ void flush_log(bool andClose) {
 static void remote_log_init_SD() {
 #if (!CONFIG_IDF_TARGET_ESP32C3 && !CONFIG_IDF_TARGET_ESP32S2)
   STORAGE.mkdir(DATA_DIR);
-  // Open remote file
-  log_remote_fp = NULL;
-  log_remote_fp = fopen("/sdcard" LOG_FILE_PATH, "a");
-  if (log_remote_fp == NULL) {LOG_WRN("Failed to open SD log file %s", LOG_FILE_PATH);}
+  // Buka berkas jauh
+  log_JarakJauh_Fp = NULL;
+  log_JarakJauh_Fp = fopen("/sdcard" LOG_FILE_PATH, "a");
+  if (log_JarakJauh_Fp == NULL) {LOG_WRN("Failed to open SD log file %s", LOG_FILE_PATH);}
   else {
     logLine();
     LOG_INF("Opened SD file for logging");
@@ -167,89 +162,89 @@ static void remote_log_init_SD() {
 }
 
 void reset_log() {
-  if (logType == 0) ramLogClear();
-  if (logType == 1) {
-    if (log_remote_fp != NULL) flush_log(true); // Close log file
+  if (jenisLog == 0) ramLogClear();
+  if (jenisLog == 1) {
+    if (log_JarakJauh_Fp != NULL) flush_log(true); // Tutup berkas log
     STORAGE.remove(LOG_FILE_PATH);
     remote_log_init_SD();
   }
-  LOG_INF("Cleared %s log file", logType == 0 ? "RAM" : "SD"); 
+  LOG_INF("Cleared %s log file", jenisLog == 0 ? "RAM" : "SD"); 
 }
 
 void remote_log_init() {
-  // setup required log mode
+  // setup mode log yang diperlukan
   if (sdLog) {
     flush_log(false);
-    remote_log_init_SD(); // store log on sd card
+    remote_log_init_SD(); // simpan log pada kartu sd
   } else flush_log(true);
 }
 
 // helpers
 
-void formatHex(const char* inData, size_t inLen) {
-  // format data as hex bytes for output
-  char formatted[(inLen * 3) + 1];
-  for (int i=0; i<inLen; i++) sprintf(formatted + (i*3), "%02x ", inData[i]);
-  formatted[(inLen * 3)] = 0; // terminator
+void formatHex(const char* masukData, size_t masukPanjang) {
+  // format data sebagai hex bytes untuk keluaran
+  char formatted[(masukPanjang * 3) + 1];
+  for (int i=0; i<masukPanjang; i++) sprintf(formatted + (i*3), "%02x ", masukData[i]);
+  formatted[(masukPanjang * 3)] = 0; // terminator
   LOG_INF("Hex: %s", formatted);
 }
 
-const char* espErrMsg(esp_err_t errCode) {
-  // convert esp error code to text
+const char* espErrMsg(esp_err_t galatKode) {
+  // ubah esp kode kesalahan ke teks
   // https://github.com/espressif/esp-idf/blob/master/components/esp_common/include/esp_err.h
-  static char errText[100];
-  esp_err_to_name_r(errCode, errText, 100);
-  return errText;
+  static char galatTeksTampilan[100];
+  esp_err_to_name_r(galatKode, galatTeksTampilan, 100);
+  return galatTeksTampilan;
 }
 
-static void appPanicHandler(arduino_panic_info_t *info, void *arg) {
-  // store crash backtrace and delay reboot to avoid thrashing
+static void appPanicHandler(arduino_panic_info_t *info, void *argumen) {
+  // penyimpanan crash backtrace dan menunda reboot untuk menghindari thrashing
   // https://github.com/espressif/arduino-esp32/blob/master/cores/esp32/esp32-hal-misc.c
   TaskHandle_t task =  xTaskGetCurrentTaskHandleForCore(info->core);
   btHWM = uxTaskGetStackHighWaterMark(task);
-  const char* taskName = task ? pcTaskGetName(task) : "idle";
-  strncpy(btTask, taskName, sizeof(btTask) - 1);
-  strncpy(btReason, info->reason, sizeof(btReason) - 1);
+  const char* namaTugas = task ? pcTaskGetName(task) : "idle";
+  strncpy(btTugas, namaTugas, sizeof(btTugas) - 1);
+  strncpy(btAlasan, info->reason, sizeof(btAlasan) - 1);
   btCore = info->core;
   btLen = info->backtrace_len;
-  int start = (btLen > 60) ? btLen - 60 : 0; // later entries more important
+  int start = (btLen > 60) ? btLen - 60 : 0; // masukan kemudian lebih penting
   for (int i = start; i < info->backtrace_len; i++) backtrace[i - start] = info->backtrace[i];
-  haveTrace = MAGIC_NUM; // flag that backtrace available
+  punyaTrace = MAGIC_NUM; // tanda yang kembali tersedia
   esp_rom_delay_us(PANIC_DELAY * 1000 * 1000);
 }
 
 static void expandReason() {
-  if (!btReason[0]) strcpy(btReason, "unknown");
+  if (!btAlasan[0]) strcpy(btAlasan, "unknown");
 #if CONFIG_IDF_TARGET_ARCH_RISCV
   // riscV
-  else if (strstr(btReason, "Breakpoint") != NULL) sprintf(btReason, "probably printf format"); // usually misplaced or misformatted vsnprintf()
-  else if (strstr(btReason, "Stack protection fault") != NULL) sprintf(btReason, "stack overflow after HWM: %lu bytes", btHWM);  
-  else if (!strcmp(btReason, "LoadAccessFault") || !strcmp(btReason, "StoreAccessFault") || !strcmp(btReason, "InstructionAccessFault")) strcat(btReason, " (pointer issue)");
+  else if (strstr(btAlasan, "Breakpoint") != NULL) sprintf(btAlasan, "probably printf format"); // Biasanya karena posisi atau format vsnprintf() keliru
+  else if (strstr(btAlasan, "Stack protection fault") != NULL) sprintf(btAlasan, "stack overflow after HWM: %lu bytes", btHWM);  
+  else if (!strcmp(btAlasan, "LoadAccessFault") || !strcmp(btAlasan, "StoreAccessFault") || !strcmp(btAlasan, "InstructionAccessFault")) strcat(btAlasan, " (pointer issue)");
 #else
   // Xtensa
-  else if (strstr(btReason, "Unhandled debug exception") != NULL) {
-    if (btHWM < HWM_MIN) sprintf(btReason, "probably stack overflow @ HWM: %lu bytes", btHWM);
-    else if (btHWM > HWM_MAX) sprintf(btReason, "probably printf format"); // usually misplaced or misformatted vsnprintf()
-    else sprintf(btReason, "stack overflow / printf format. HWM: %lu bytes", btHWM); 
+  else if (strstr(btAlasan, "Unhandled debug exception") != NULL) {
+    if (btHWM < HWM_MIN) sprintf(btAlasan, "probably stack overflow @ HWM: %lu bytes", btHWM);
+    else if (btHWM > HWM_MAX) sprintf(btAlasan, "probably printf format"); // Biasanya karena posisi atau format vsnprintf() keliru
+    else sprintf(btAlasan, "stack overflow / printf format. HWM: %lu bytes", btHWM); 
   }
-  else if (!strcmp(btReason, "LoadProhibited") || !strcmp(btReason, "StoreProhibited") || !strcmp(btReason, "InstructionFetchError")) strcat(btReason, " (pointer issue)");
+  else if (!strcmp(btAlasan, "LoadProhibited") || !strcmp(btAlasan, "StoreProhibited") || !strcmp(btAlasan, "InstructionFetchError")) strcat(btAlasan, " (pointer issue)");
 #endif
 }
 
 static void showBacktrace() {
-  // display reason and backtrace following restart after a panic
-  if (haveTrace == MAGIC_NUM) {
-    haveTrace = 0;
+  // tampilkan alasan dan backtrace setelah memulai kembali setelah panik
+  if (punyaTrace == MAGIC_NUM) {
+    punyaTrace = 0;
     expandReason();
-    LOG_WRN("Core %d task: %s - %s", btCore, btTask, btReason); 
-    char bt[(11 * btLen) + 1]; // 11 is size of each trace hex
+    LOG_WRN("Core %d task: %s - %s", btCore, btTugas, btAlasan); 
+    char bt[(11 * btLen) + 1]; // 11 adalah ukuran dari setiap hex jejak
     bt[0] = 0;
-    int offset = 0;
+    int ofset = 0;
     for (int i = 0; i < btLen; i++) {
-      int remaining = sizeof(bt) - offset;
-      if (remaining < 12) break; // Need space for 11 chars + null terminator
-      int written = snprintf(bt + offset, remaining, "0x%08x ", (unsigned int)backtrace[i]);
-      if (written > 0 && written < remaining) offset += written;
+      int tersisa = sizeof(bt) - ofset;
+      if (tersisa < 12) break; // Perlu ruang untuk 11 karakter + null terminator
+      int written = snprintf(bt + ofset, tersisa, "0x%08x ", (unsigned int)backtrace[i]);
+      if (written > 0 && written < tersisa) ofset += written;
       else  break;
     }
     LOG_WRN("Paste backtrace below into Arduino Exception Decoder:\n");
@@ -258,33 +253,33 @@ static void showBacktrace() {
 }
 
 bool printWakeupReason() {
-  uint32_t causes = 0;
-  bool ioWake = false;
+  uint32_t penyebab = 0;
+  bool ioBangun = false;
 #if ESP_ARDUINO_VERSION < ESP_ARDUINO_VERSION_VAL(4, 0, 0)
   esp_sleep_wakeup_cause_t cause = esp_sleep_get_wakeup_cause();
-  if (cause != ESP_SLEEP_WAKEUP_UNDEFINED) causes = (1UL << cause);
+  if (cause != ESP_SLEEP_WAKEUP_UNDEFINED) penyebab = (1UL << cause);
 #else
-  causes = esp_sleep_get_wakeup_causes();
+  penyebab = esp_sleep_get_wakeup_causes();
 #endif
-  if (causes == 0) LOG_INF("Wakeup by reset");
-  if (causes & (1UL << ESP_SLEEP_WAKEUP_EXT0))     { LOG_INF("Wakeup by external signal using RTC_IO"); ioWake = true; }
-  if (causes & (1UL << ESP_SLEEP_WAKEUP_EXT1))     LOG_INF("Wakeup by external signal using RTC_CNTL");
-  if (causes & (1UL << ESP_SLEEP_WAKEUP_TIMER))    LOG_INF("Wakeup by internal timer");
-  if (causes & (1UL << ESP_SLEEP_WAKEUP_TOUCHPAD)) LOG_INF("Wakeup by touchpad");
-  if (causes & (1UL << ESP_SLEEP_WAKEUP_ULP))      LOG_INF("Wakeup by ULP program");
-  if (causes & (1UL << ESP_SLEEP_WAKEUP_GPIO))     LOG_INF("Wakeup by GPIO");
-  if (causes & (1UL << ESP_SLEEP_WAKEUP_UART))     LOG_INF("Wakeup by UART");
-  return ioWake;
+  if (penyebab == 0) LOG_INF("Wakeup by reset");
+  if (penyebab & (1UL << ESP_SLEEP_WAKEUP_EXT0))     { LOG_INF("Wakeup by external signal using RTC_IO"); ioBangun = true; }
+  if (penyebab & (1UL << ESP_SLEEP_WAKEUP_EXT1))     LOG_INF("Wakeup by external signal using RTC_CNTL");
+  if (penyebab & (1UL << ESP_SLEEP_WAKEUP_TIMER))    LOG_INF("Wakeup by internal timer");
+  if (penyebab & (1UL << ESP_SLEEP_WAKEUP_TOUCHPAD)) LOG_INF("Wakeup by touchpad");
+  if (penyebab & (1UL << ESP_SLEEP_WAKEUP_ULP))      LOG_INF("Wakeup by ULP program");
+  if (penyebab & (1UL << ESP_SLEEP_WAKEUP_GPIO))     LOG_INF("Wakeup by GPIO");
+  if (penyebab & (1UL << ESP_SLEEP_WAKEUP_UART))     LOG_INF("Wakeup by UART");
+  return ioBangun;
 }
 
 static esp_reset_reason_t printResetReason() {
-  esp_reset_reason_t bootReason = esp_reset_reason();
-  switch (bootReason) {
+  esp_reset_reason_t bootAlasan = esp_reset_reason();
+  switch (bootAlasan) {
     case ESP_RST_UNKNOWN: LOG_INF("Reset for unknown reason"); break;
     case ESP_RST_POWERON: {
       LOG_INF("Power on reset");
-      brownoutStatus = 0;
-      messageLog[0] = 0; 
+      turunTeganganStatusData = 0;
+      logIsiPesan[0] = 0; 
       break;
     }
     case ESP_RST_EXT: LOG_INF("Reset from external pin"); break;
@@ -301,7 +296,7 @@ static esp_reset_reason_t printResetReason() {
     default: LOG_WRN("Unhandled reset reason"); break;
   }
   showBacktrace();
-  return bootReason;
+  return bootAlasan;
 }
 
 static void wakeupResetReason() {
@@ -328,7 +323,7 @@ static void boardInfo() {
   LOG_INF("PSRAM %s", memInfo);
 }
 
-// Logging API
+// Meng-Logging API
 
 logEntry_t* logAcquire(logLevel_t level, const char* timestamp, const char* file, int line, const char* func, const char* fmt);
 void logPost(logEntry_t* e);
@@ -337,7 +332,7 @@ void logCopyStr(logEntry_t* e, logArg_t &a, const char* s) {
   if (!s) s = "(null)";
   uint16_t off = e->str_used;
   size_t room = (size_t)LOG_STR_AREA - off;       // bytes left incl. NUL
-  if (room == 0) {               // area full: point at the terminator
+  if (room == 0) {               // area penuh: titik di pengakhir
     a.v.str_off = LOG_STR_AREA;
     return;
   }
@@ -349,9 +344,9 @@ void logCopyStr(logEntry_t* e, logArg_t &a, const char* s) {
 }
 
 // ====================================================================
-// Argument coercion: the format spec decides how a stored arg is printed,
-// so a mismatched type degrades gracefully instead of corrupting the stack
-// like a real printf would.
+// Argumen paksaan: spesifikasi format menentukan bagaimana arg disimpan dicetak,
+// sehingga tipe yang tidak cocok degrades anggun bukan merusak stack
+// Seperti printf nyata akan.
 // ====================================================================
 static int64_t asInt(const logArg_t *a) {
   switch (a->type) {
@@ -372,7 +367,7 @@ static uint64_t asUInt(const logArg_t *a) {
     case LOG_ARG_PTR:    u = (uint64_t)a->v.p; break;
     default:               u = 0; break;
   }
-  // %x/%u/%o of a negative 32-bit int must print 32 bits, as real printf does
+  // %x/%u/%o dari sebuah negatif 32-bit int harus mencetak 32 bits, sebagai printf nyata tidak
   if (a->type == LOG_ARG_INT && a->size < 8) u &= ((1ULL << (a->size * 8)) - 1ULL);
   return u;
 }
@@ -390,60 +385,60 @@ static const char *asStr(const logEntry_t *e, const logArg_t *a) {
   return (a->type == LOG_ARG_STR) ? &e->strs[a->v.str_off] : "<?>";
 }
 
-static const logArg_t *nextArg(const logEntry_t *e, uint8_t *idx) {
-  return (*idx < e->nargs) ? &e->args[(*idx)++] : NULL;
+static const logArg_t *nextArg(const logEntry_t *e, uint8_t *indeks) {
+  return (*indeks < e->nargs) ? &e->args[(*indeks)++] : NULL;
 }
 
 // ====================================================================
-// Message body: walk the format string, format each conversion on its own
+// Tubuh pesan: berjalanlah format string, format setiap konversinya sendiri
 // ====================================================================
 #define EMIT(...)                                                              \
   do {                                                                         \
     size_t room_ = cap - pos;                                                  \
-    int r_ = snprintf(out + pos, room_, __VA_ARGS__);                          \
+    int r_ = snprintf(keluar + pos, room_, __VA_ARGS__);                          \
     if (r_ < 0) r_ = 0;                                                        \
     if ((size_t)r_ >= room_) { pos = cap - 1; trunc = true; }                  \
     else pos += (size_t)r_;                                                    \
   } while (0)
 
-// renderBody builds each conversion spec at runtime, so snprintf legitimately gets a
-// non-literal format here, so exempt warning
+// render Body membangun setiap spesifikasi konversi pada waktu berjalan, sehingga snprintf secara sah mendapat
+// format bukan literal di sini, jadi peringatan dikecualikan
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wformat-nonliteral"
-static size_t renderBody(const logEntry_t *e, char *out, size_t cap) {
+static size_t renderBody(const logEntry_t *e, char *keluar, size_t cap) {
   size_t pos = 0;
   bool trunc = false;
   uint8_t ai = 0;
   const char *p = e->fmt ? e->fmt : "";
-  out[0] = '\0';
+  keluar[0] = '\0';
 
   while (*p && !trunc) {
-    // ---- literal text up to the next '%'
+    // ---- teks literal sampai ke '%' berikutnya
     if (*p != '%') {
-      size_t run = strcspn(p, "%");
+      size_t jalan = strcspn(p, "%");
       size_t room = cap - 1 - pos;
-      size_t c = run < room ? run : room;
-      memcpy(out + pos, p, c);
+      size_t c = jalan < room ? jalan : room;
+      memcpy(keluar + pos, p, c);
       pos += c;
-      out[pos] = '\0';
-      if (c < run) trunc = true;
-      p += run;
+      keluar[pos] = '\0';
+      if (c < jalan) trunc = true;
+      p += jalan;
       continue;
     }
 
-    p++; // skip '%'
+    p++; // lewati '%'
     if (*p == '%') { EMIT("%%"); p++; continue; }
 
-    // ---- rebuild the conversion spec (flags, width, precision) in `spec`
+    // ---- membangun kembali spesifikasi konversi (flag, lebar, presisi) dalam åspecé
     char spec[24];
     size_t sl = 0;
-    auto put = [&](char c) { if (sl < sizeof(spec) - 5) spec[sl++] = c; };  // keep room for "ll"+conv+NUL
+    auto put = [&](char c) { if (sl < sizeof(spec) - 5) spec[sl++] = c; };  // per ruang untuk "ll"+conv+NUL
     auto putInt = [&](int v) { char t[12]; snprintf(t, sizeof t, "%d", v); for (char *q = t; *q; q++) put(*q); };
 
     put('%');
     while (*p && strchr("-+ #0", *p)) put(*p++);
 
-    if (*p == '*') {  // width from argument
+    if (*p == '*') {  // lebar dari argumen
       const logArg_t *w = nextArg(e, &ai);
       putInt(w ? (int)asInt(w) : 0);
       p++;
@@ -453,7 +448,7 @@ static size_t renderBody(const logEntry_t *e, char *out, size_t cap) {
 
     if (*p == '.') {
       p++;
-      if (*p == '*') {  // precision from argument (negative = none)
+      if (*p == '*') {  // presisi dari argumen (negatif = tidak ada)
         const logArg_t *pr = nextArg(e, &ai);
         int v = pr ? (int)asInt(pr) : -1;
         if (v >= 0) { put('.'); putInt(v); }
@@ -464,11 +459,11 @@ static size_t renderBody(const logEntry_t *e, char *out, size_t cap) {
       }
     }
 
-    // length modifiers are dropped: width is decided by the stored argument type
+    // pemodifikasi panjang dijatuhkan: lebar ditentukan oleh tipe argumen tersimpan
     while (*p && strchr("hljztLq", *p)) p++;
 
-    char conv = *p;
-    if (!conv) break;
+    char konversi = *p;
+    if (!konversi) break;
     p++;
 
     auto finish = [&](const char *lenmod, char c) {
@@ -478,15 +473,15 @@ static size_t renderBody(const logEntry_t *e, char *out, size_t cap) {
     };
 
     const logArg_t *a = nextArg(e, &ai);
-    if (!a) { EMIT("<?>"); continue; }     // more conversions than arguments
+    if (!a) { EMIT("<?>"); continue; }     // konversi lebih dari argumen
 
-    switch (conv) {
+    switch (konversi) {
       case 'd': case 'i':
         finish("ll", 'd');
         EMIT(spec, (long long)asInt(a));
       break;
       case 'u': case 'x': case 'X': case 'o':
-        finish("ll", conv);
+        finish("ll", konversi);
         EMIT(spec, (unsigned long long)asUInt(a));
       break;
       case 'c':
@@ -494,7 +489,7 @@ static size_t renderBody(const logEntry_t *e, char *out, size_t cap) {
         EMIT(spec, (int)asInt(a));
       break;
       case 'f': case 'F': case 'e': case 'E': case 'g': case 'G': case 'a': case 'A':
-        finish("", conv);
+        finish("", konversi);
         EMIT(spec, asDouble(a));
       break;
       case 's':
@@ -505,21 +500,21 @@ static size_t renderBody(const logEntry_t *e, char *out, size_t cap) {
         finish("", 'p');
         EMIT(spec, (void *)(uintptr_t)asUInt(a));
       break;
-      default:  // %n and anything unknown are not supported
-        EMIT("<%%%c?>", conv);
+      default:  // %n dan apapun yang tidak dikenal tidak didukung
+        EMIT("<%%%c?>", konversi);
       break;
     }
   }
 
-  if (trunc && pos >= 3) { out[pos - 3] = '.'; out[pos - 2] = '.'; out[pos - 1] = '.'; }
+  if (trunc && pos >= 3) { keluar[pos - 3] = '.'; keluar[pos - 2] = '.'; keluar[pos - 1] = '.'; }
   return pos;
 }
 #pragma GCC diagnostic pop
 
 // ====================================================================
-// Full output line
+// Baris keluaran penuh
 // ====================================================================
-static size_t renderLine(char* out, size_t cap, uint8_t level, const char* timestamp, const char* file, int line, const char* func, const char* body) {
+static size_t renderLine(char* keluar, size_t cap, uint8_t level, const char* timestamp, const char* file, int line, const char* func, const char* body) {
   const levelStyle_t &st = k_style[level];
 //#define LOG_USE_COLOR // uncomment if serial monitor supports colors - eg platformio, but not arduino
 #ifdef LOG_USE_COLOR
@@ -530,106 +525,106 @@ static size_t renderLine(char* out, size_t cap, uint8_t level, const char* times
   const char* reset = "";
 #endif
   int n = 0;
-  if (st.useFunc) n = snprintf(out, cap, "%s[%s %s%s] %s%s", color, timestamp, st.identifier, func, body, reset);
-  else n = snprintf(out, cap, "%s[%s %s@ %s:%u] %s%s", color, timestamp, st.identifier, pathToFileName(file), line, body, reset);
-  // clamp before appending (snprintf returns the untruncated length), and keep the line NUL terminated - sendSSE() uses strlen
+  if (st.useFunc) n = snprintf(keluar, cap, "%s[%s %s%s] %s%s", color, timestamp, st.identifier, func, body, reset);
+  else n = snprintf(keluar, cap, "%s[%s %s@ %s:%u] %s%s", color, timestamp, st.identifier, pathToFileName(file), line, body, reset);
+  // Batasi panjang sebelum menambahkan teks karena snprintf mengembalikan panjang sebelum pemotongan. Pertahankan NUL.
   if (n < 0) n = 0;
   if ((size_t)n > cap - 3) n = (int)cap - 3;
-  if (level < LOG_LEVEL_INFO) out[n++] = '~';
-  out[n++] = '\n';
-  out[n] = 0;
+  if (level < LOG_LEVEL_INFO) keluar[n++] = '~';
+  keluar[n++] = '\n';
+  keluar[n] = 0;
   return (size_t)n;
 }
 
 // ====================================================================
 //
-//  Log output Mssage formatting. 
+//  Log keluaran Misssage formatting. 
 //
 // Caller -> logAcquire() -> fill entry -> logPost() -> [s_filled_q]
-// logTask: receive -> renderBody() -> renderLine() -> output -> return entry to [s_free_q]
+// logTask menerima entri, memanggil renderBody() dan renderLine(), menulis hasil lalu mengembalikan entri
 //
-// Both queues carry entry pointers into s_pool, so nothing is copied and an entry
-// is owned by exactly one party at a time (free queue, a caller, filled queue, or the log task).
+// Kedua antrian membawa penunjuk masukan ke s_pool, sehingga tidak ada yang disalin dan entri
+// dimiliki oleh tepat satu partai pada suatu waktu ( antrian bebas, penelepon, antrian penuh, atau tugas log).
 
-// The Calling task does almost no work and uses almost no stack:
-//   1. grabs a pre-allocated entry from a fixed pool (non-blocking)
-//   2. stores tag/fmt pointers, timestamp, task name, core and the raw, typed
-//      argument values (strings are copied)
-//   3. posts the entry pointer to the log task (non-blocking)
-// No vsnprintf, no float formatting and no large buffer ever runs on the caller's stack.
+// Tugas Memanggil hampir tidak bekerja dan menggunakan hampir tidak ada stack:
+//   1. meraih entri yang telah dialokasikan dari sebuah kolam renang tetap (bukan-blok)
+//   2. simpan tag/fmt penunjuk, timestamp, nama tugas, core, dan mentah, diketik
+//      nilai argumen (string disalin)
+//   3. posting penunjuk masukan ke tugas log (bukan blok)
+// Tidak ada vsnprintf, tidak ada formatting float dan tidak ada penyangga besar yang pernah berjalan di stack pemanggil.
 //
-// The LOG Task (own, larger stack) walks the format string, formats each
-// argument and prints the line with per-level decoration 
+// Tugas LOG (bahkan, stack lebih besar) berjalan pada string format, format masing-masing
+// argumen dan cetakan baris dengan dekorasi per tingkat 
 //
-// Rules:
-//  - fmt` must have static lifetime (string literals): only the pointers
-//    are stored. %s ARGUMENTS are copied, so those may be temporary buffers.
-//  - Up to LOG_MAX_ARGS arguments (compile-time checked).
-//  - NOT callable from an ISR.
-//  - Format strings are checked by the compiler (-Wformat) exactly like printf.
+// Aturan:
+//  - fmtå harus memiliki statik lifetime (string literal): hanya penunjuk
+//    disimpan. %s ARGUMENS disalin, sehingga mereka mungkin penyangga sementara.
+//  Batas LOG_MAX_ARGS diperiksa saat kompilasi
+//  - TIDAK TERSEBUT DARI ISR.
+//  - Format string dicentang oleh kompiler (-Wformat) persis seperti printf.
 // ====================================================================
 
 static void logTask(void *pvParameters) {
-  // static: these (and printf's internals) are why this task has a big stack
-  static char msgBody[MAX_OUT_BODY];
-  static char msgFull[MAX_OUT_FULL];
-  size_t msgLen = 0;
+  // statis: ini (dan internal printf) adalah mengapa tugas ini memiliki stack besar
+  static char pesanBody[MAX_OUT_BODY];
+  static char pesanFull[MAX_OUT_FULL];
+  size_t pesanPanjang = 0;
 
   while (1) {
     logEntry_t *e = NULL;
     if (xQueueReceive(s_filled_q, &e, portMAX_DELAY) != pdTRUE || e == NULL) continue;
-    msgLen = renderBody(e, msgBody, sizeof msgBody);
+    pesanPanjang = renderBody(e, pesanBody, sizeof pesanBody);
     if (e->raw) {   
-      // no additional decoration required
-      if (msgLen >= sizeof msgBody) msgLen = sizeof msgBody - 1;
-      memcpy(msgFull, msgBody, msgLen);
-      msgFull[msgLen] = 0; // sendSSE() uses strlen
+      // tidak ada dekorasi tambahan yang diperlukan
+      if (pesanPanjang >= sizeof pesanBody) pesanPanjang = sizeof pesanBody - 1;
+      memcpy(pesanFull, pesanBody, pesanPanjang);
+      pesanFull[pesanPanjang] = 0; // sendSSE() uses strlen
     } else {
-      // apply required decoration
-      msgLen = renderLine(msgFull, sizeof msgFull, e->level, e->timestamp, e->file, e->line, e->func, msgBody);
+      // terapkan dekorasi yang diperlukan
+      pesanPanjang = renderLine(pesanFull, sizeof pesanFull, e->level, e->timestamp, e->file, e->line, e->func, pesanBody);
     }
     if (e->level == LOG_LEVEL_COMMAND) {
-      msgFull[msgLen] = 0;
-      sendSSE("cmd", msgFull); // send command to browser
+      pesanFull[pesanPanjang] = 0;
+      sendSSE("cmd", pesanFull); // kirim perintah ke peramban
     } else {
-      // ensure have newline and terminator for overlong msg
-      msgFull[MAX_OUT_FULL - 2] = '\n'; 
-      msgFull[MAX_OUT_FULL - 1] = 0; 
-      // output message to various recipients
-      if (msgLen > 1) { // skips progress markers
-        sendSSE("log", msgFull); // output log message to browser 
-        if (msgFull[msgLen - 2] == '~') msgFull[msgLen - 2] = ' '; // remove '~' if present
+      // Pastikan memiliki baris baru dan terminator untuk msg overlong
+      pesanFull[MAX_OUT_FULL - 2] = '\n'; 
+      pesanFull[MAX_OUT_FULL - 1] = 0; 
+      // pesan keluaran ke berbagai penerima
+      if (pesanPanjang > 1) { // melewati penanda kemajuan
+        sendSSE("log", pesanFull); // keluaran pesan log ke peramban 
+        if (pesanFull[pesanPanjang - 2] == '~') pesanFull[pesanPanjang - 2] = ' '; // hapus '~' jika ada
       }
-      if (monitorOpen && msgLen) {
-        // output to monitor console if attached
-        fwrite(msgFull, 1, msgLen, stdout); 
+      if (pemantauTerbuka && pesanPanjang) {
+        // keluaran untuk memantau konsol jika dicantolkan
+        fwrite(pesanFull, 1, pesanPanjang, stdout); 
         fflush(stdout);
-      } else delay(10); // allow time for other tasks
-      if (msgLen > 1) {
-        ramLogStore(msgFull, msgLen); // store in rtc ram 
+      } else delay(10); // perbanyak waktu untuk tugas lain
+      if (pesanPanjang > 1) {
+        ramLogStore(pesanFull, pesanPanjang); // simpan dalam rtc ram 
         if (sdLog) {
-          if (log_remote_fp != NULL) {
-            // output to SD if file opened
-            fwrite(msgFull, sizeof(char), msgLen, log_remote_fp); // log.txt
-            // periodic sync to SD
-            if (counter_write++ % WRITE_CACHE_CYCLE == 0) fsync(fileno(log_remote_fp));
+          if (log_JarakJauh_Fp != NULL) {
+            // keluaran ke SD jika berkas dibuka
+            fwrite(pesanFull, sizeof(char), pesanPanjang, log_JarakJauh_Fp); // log.txt
+            // periodik sinkronisasi ke SD
+            if (pencacah_Tulis++ % WRITE_CACHE_CYCLE == 0) fsync(fileno(log_JarakJauh_Fp));
           } 
         }
       }
     }
     if (e->level == LOG_LEVEL_DEBUG) delay(FLUSH_DELAY);
-    xQueueSend(s_free_q, &e, 0);  // hand the entry back; cannot fail (capacity == pool size)
+    xQueueSend(s_Bebas_Q, &e, 0);  // Kembalikan entri. Kapasitas antrean sama dengan jumlah entri yang disediakan.
   }
 }
 
 // ====================================================================
-// Producer side (runs on the caller's task, kept tiny and non-blocking)
+// Produser (jalankan tugas penelepon, tetap kecil dan tidak menghalangi)
 // ====================================================================
 logEntry_t* logAcquire(logLevel_t level, const char* timestamp, const char* file, int line, const char* func, const char* fmt) {
-  if (s_free_q == NULL) return NULL;       // not initialised
+  if (s_Bebas_Q == NULL) return NULL;       // tidak terinisialisasi
 
   logEntry_t* e = NULL;
-  if (xQueueReceive(s_free_q, &e, 0) != pdTRUE) return NULL;
+  if (xQueueReceive(s_Bebas_Q, &e, 0) != pdTRUE) return NULL;
 
   e->fmt = fmt;
   e->file = file;
@@ -649,14 +644,14 @@ void logPost(logEntry_t* e) {
 }
 
 // ====================================================================
-// esp_log capture: replaces esp_log_set_vprintf(vprintfRedirect).
-// The hook cannot hand its va_list to another task (it points into the caller's
-// stack), so it walks the format string and stores the typed values instead.
-// Formatting still happens in the log task.
+// Tangkap log ESP melalui esp_log_set_vprintf(vprintfRedirect).
+// Kait tidak dapat menyerahkan daftar va_nya ke tugas lain (titiknya ke dalam pemanggil
+// stack), sehingga berjalan pada string format dan menyimpan nilai yang diketik sebagai gantinya.
+// Pemformatan masih terjadi dalam tugas log.
 // ====================================================================
-static vprintf_like_t s_prev_vprintf = NULL;
+static vprintf_like_t s_Sebelumnya_Vprintf = NULL;
 
-static void releaseEntry(logEntry_t* e) { xQueueSend(s_free_q, &e, 0); }
+static void releaseEntry(logEntry_t* e) { xQueueSend(s_Bebas_Q, &e, 0); }
 
 static bool captureStar(logEntry_t* e, va_list &ap) {
   if (e->nargs >= LOG_MAX_ARGS) return false;
@@ -664,7 +659,7 @@ static bool captureStar(logEntry_t* e, va_list &ap) {
   return true;
 }
 
-// Reads `ap` as dictated by `fmt`. Returns false if it can't (too many args, %n, unknown conversion).
+// Baca åapé sebagaimana didikte oleh æfmté. Mengembalikan salah jika tidak dapat (terlalu banyak args, %n, konversi yang tidak diketahui).
 static bool captureVaList(logEntry_t* e, const char* fmt, va_list &ap) {
   const char* p = fmt;
   while (*p) {
@@ -680,9 +675,9 @@ static bool captureVaList(logEntry_t* e, const char* fmt, va_list &ap) {
       else while (isdigit((unsigned char)*p)) p++;
     }
 
-    int lm = 0;  // 0 none/h/hh, 2 l, 3 ll, 4 j, 5 z, 6 t, 7 L
+    int lm = 0;  // 0 tidak ada/h/hh, 2 l, 3 II, 4 j, 5 z, 6 t, 7 L
     for (;; p++) {
-      if (*p == 'h') { /* promoted to int */ }
+      if (*p == 'h') { /* dipromosikan ke int */ }
       else if (*p == 'l') lm = (lm == 2) ? 3 : 2;
       else if (*p == 'j') lm = 4;
       else if (*p == 'z') lm = 5;
@@ -691,12 +686,12 @@ static bool captureVaList(logEntry_t* e, const char* fmt, va_list &ap) {
       else break;
     }
 
-    char conv = *p;
-    if (!conv) return false;
+    char konversi = *p;
+    if (!konversi) return false;
     p++;
     if (e->nargs >= LOG_MAX_ARGS) return false;
 
-    switch (conv) {
+    switch (konversi) {
       case 'd': case 'i':
         if (lm == 3)                logPush(e, va_arg(ap, long long));
         else if (lm == 2)           logPush(e, va_arg(ap, long));
@@ -719,30 +714,30 @@ static bool captureVaList(logEntry_t* e, const char* fmt, va_list &ap) {
         else         logPush(e, va_arg(ap, double));
       break;
       case 's':
-        logPush(e, va_arg(ap, const char *));   // copied into the entry
+        logPush(e, va_arg(ap, const char *));   // disalin ke dalam entri
       break;
       case 'p':
         logPush(e, va_arg(ap, void *));
       break;
       default:
-        return false;  // %n or unknown
+        return false;  // %n atau tidak dikenal
     }
   }
   return true;
 }
 
 static int logVprintfHook(const char* fmt, va_list ap) {
-  vprintf_like_t prev = s_prev_vprintf ? s_prev_vprintf : vprintf;
+  vprintf_like_t prev = s_Sebelumnya_Vprintf ? s_Sebelumnya_Vprintf : vprintf;
 
-  // Not initialised, or ISR context (log queue calls are task-only): behave as before
-  if (s_free_q == NULL || xPortInIsrContext()) return prev(fmt, ap);
+  // Tidak diinisialisasi, atau konteks ISR (panggilan antrian log hanya: berperilaku seperti sebelumnya
+  if (s_Bebas_Q == NULL || xPortInIsrContext()) return prev(fmt, ap);
 
   logEntry_t* e = logAcquire(LOG_LEVEL_INFO, NULL, NULL, 0, NULL, fmt);
-  if (!e) return 0;  // pool exhausted: never blocks
+  if (!e) return 0;  // kehabisan kolam renang: tidak pernah blok
   e->raw = 1;
 
-  // Normally fmt is a literal in flash/rodata and only the pointer is kept. If it lives in
-  // DRAM (stack/heap/.data) it may not outlive this call, so copy it into the entry.
+  // Biasanya fmt adalah literal dalam flash/rodata dan hanya penunjuk disimpan. Jika hidup di
+  // DRAM (stack/heap/.data) mungkin tidak hidup lebih lama dari panggilan ini, jadi salin ke entri.
   if (esp_ptr_in_dram(fmt)) {
     logArg_t tmp;
     logCopyStr(e, tmp, fmt);
@@ -754,7 +749,7 @@ static int logVprintfHook(const char* fmt, va_list ap) {
   bool ok = captureVaList(e, fmt, copy);
   va_end(copy);
 
-  if (!ok) {  // rare: fall back to the old handler (uses caller stack)
+  if (!ok) {  // langka: kembali ke penanganan lama (gunakan pemanggil stack)
     releaseEntry(e);
     return prev(fmt, ap);
   }
@@ -763,40 +758,40 @@ static int logVprintfHook(const char* fmt, va_list ap) {
 }
 
 static void logCaptureEspLog() {
-  if (s_prev_vprintf != NULL) return;  // already installed
-  s_prev_vprintf = esp_log_set_vprintf(logVprintfHook);
+  if (s_Sebelumnya_Vprintf != NULL) return;  // telah dipasang
+  s_Sebelumnya_Vprintf = esp_log_set_vprintf(logVprintfHook);
 }
 
 void logReleaseEspLog() {
-  if (s_prev_vprintf == NULL) return;
-  esp_log_set_vprintf(s_prev_vprintf);
-  s_prev_vprintf = NULL;
+  if (s_Sebelumnya_Vprintf == NULL) return;
+  esp_log_set_vprintf(s_Sebelumnya_Vprintf);
+  s_Sebelumnya_Vprintf = NULL;
 }
 
 bool logSetup() {
-  // prep logging environment
-  // a USB/JTAG, reset-pin or power-on reset is not a crash, even within the first ping interval
+  // prep lingkungan penebangan
+  // USB/JTAG, reset-pin atau reset tenaga bukan sebuah crash, bahkan dalam jeda ping pertama
   esp_reset_reason_t rr = esp_reset_reason();
   if (rr == ESP_RST_POWERON || rr == ESP_RST_EXT || rr == ESP_RST_USB || rr == ESP_RST_JTAG) crashLoop = 0;
-  // a single crash before the boot became stable is retried normally (the app keeps
-  // running); only the 3rd unstable boot in a row enters safe mode (web server only, app not started),
-  // which retries a normal start after 10 minutes
-  crashCount = (crashLoop == MAGIC_NUM) ? (crashCount < 100 ? crashCount + 1 : crashCount) : 0;
-  if (crashCount >= 3) {
-    safeMode = true;
-    snprintf(startupFailure, SF_LEN, STARTUP_FAIL "Crash loop detected, check log %s", (brownoutStatus == 'B' || brownoutStatus == 'R') ? "(brownout)" : " ");
+  // satu tabrakan sebelum boot menjadi stabil secara normal di-retried (aplikasi terus
+  // berjalan). Tiga kegagalan beruntun memicu mode aman yang hanya menjalankan server web.
+  // yang retries awal normal setelah 10 menit
+  crashJumlahTotal = (crashLoop == MAGIC_NUM) ? (crashJumlahTotal < 100 ? crashJumlahTotal + 1 : crashJumlahTotal) : 0;
+  if (crashJumlahTotal >= 3) {
+    amanModeMode = true;
+    snprintf(awalSistemKegagalan, SF_LEN, STARTUP_FAIL "Crash loop detected, check log %s", (turunTeganganStatusData == 'B' || turunTeganganStatusData == 'R') ? "(brownout)" : " ");
   }
   crashLoop = MAGIC_NUM;
-  TimerHandle_t bootTimer = xTimerCreate("bootTimer", pdMS_TO_TICKS(safeMode ? 10 * 60 * 1000 + 1000 : 2 * 60 * 1000), pdFALSE, NULL, bootTimerCb);
-  if (bootTimer) xTimerStart(bootTimer, 0);
-  if (logHandle == NULL) {
+  TimerHandle_t bootPewaktu = xTimerCreate("bootTimer", pdMS_TO_TICKS(amanModeMode ? 10 * 60 * 1000 + 1000 : 2 * 60 * 1000), pdFALSE, NULL, bootTimerCb);
+  if (bootPewaktu) xTimerStart(bootPewaktu, 0);
+  if (peganganLog == NULL) {
     set_arduino_panic_handler(appPanicHandler, NULL);
     Serial.begin(115200);
     Serial.setDebugOutput(DBG_ON);
     esp_rom_printf("\n\n");
     if (DEBUG_MEM) esp_rom_printf("init > Free: heap %lu\n", ESP.getFreeHeap()); 
     (DBG_ON) ? esp_log_level_set("*", DBG_LVL) : esp_log_level_set("*", ESP_LOG_ERROR); // show ESP_LOG_ERROR messages during init
-    logCaptureEspLog(); // redirect esp_log output to app log
+    logCaptureEspLog(); // redirect keluaran esp_log ke log aplikasi
 
     QueueHandle_t fq = xQueueCreate(LOG_POOL_SIZE, sizeof(logEntry_t *));
     QueueHandle_t lq = xQueueCreate(LOG_POOL_SIZE, sizeof(logEntry_t *));
@@ -811,19 +806,19 @@ bool logSetup() {
       xQueueSend(fq, &p, 0);
     }
 
-    s_filled_q = lq;  // set before the task can run
-    if (xTaskCreateWithCaps(logTask, "logTask", LOG_STACK_SIZE, NULL, LOG_PRI, &logHandle, STACK_MEM) != pdPASS) {
+    s_filled_q = lq;  // Atur sebelum tugas dapat berjalan
+    if (xTaskCreateWithCaps(logTask, "logTask", LOG_STACK_SIZE, NULL, LOG_PRI, &peganganLog, STACK_MEM) != pdPASS) {
       s_filled_q = NULL;
       vQueueDelete(fq);
       vQueueDelete(lq);
       return false;
     }
-    if (esp_reset_reason() == ESP_RST_POWERON || mlogEnd >= RAM_LOG_LEN) ramLogClear(); // init
+    if (esp_reset_reason() == ESP_RST_POWERON || mlogAkhir >= RAM_LOG_LEN) ramLogClear(); // init
 
-    s_free_q = fq;  // enables producer
+    s_Bebas_Q = fq;  // memfungsikan produser
 
     LOG_RAW("\n\n=============== %s %s ===============\n", APP_NAME, APP_VER);
-    LOG_INF("Setup RAM based log, size %u, starting from %u", RAM_LOG_LEN, mlogEnd);
+    LOG_INF("Setup RAM based log, size %u, starting from %u", RAM_LOG_LEN, mlogAkhir);
     wakeupResetReason();
     boardInfo();
     debugMemory("logSetup");
@@ -831,37 +826,37 @@ bool logSetup() {
   return true;
 }
 
-// Returns true once every entry is back in the free pool (i.e. everything queued has been printed).
+// Kembali ke true sekali setiap entri kembali ke dalam kolam renang bebas (misalnya semua antrian telah dicetak).
 bool logFlush(uint32_t timeout_ms) {
-  if (s_free_q == NULL) return true;
+  if (s_Bebas_Q == NULL) return true;
   TickType_t start = xTaskGetTickCount();
   TickType_t limit = pdMS_TO_TICKS(timeout_ms);
-  while (uxQueueMessagesWaiting(s_free_q) < LOG_POOL_SIZE) {
+  while (uxQueueMessagesWaiting(s_Bebas_Q) < LOG_POOL_SIZE) {
     if ((TickType_t)(xTaskGetTickCount() - start) >= limit) return false;
     vTaskDelay(1);
   }
   return true;
 }
 
-void debugMemory(const char* caller) {
+void debugMemory(const char* pemanggil) {
   if (DEBUG_MEM) {
-    LOG_RAW("%s > Free: heap %lu, block: %lu, min: %lu, pSRAM %lu\n", caller, ESP.getFreeHeap(), ESP.getMaxAllocHeap(), ESP.getMinFreeHeap(), ESP.getFreePsram());
+    LOG_RAW("%s > Free: heap %lu, block: %lu, min: %lu, pSRAM %lu\n", pemanggil, ESP.getFreeHeap(), ESP.getMaxAllocHeap(), ESP.getMinFreeHeap(), ESP.getFreePsram());
     delay(FLUSH_DELAY);
   }
 }
 
 void showProgress(const char* marker) {
-  // show progess as dots or supplied single char marker
-  static uint8_t dotCnt = 0;
-  uart_write_bytes(UART_NUM_0, marker, 1); // progress marker
-  if (++dotCnt >= DOT_MAX) {
-    dotCnt = 0;
+  // tampilkan proges sebagai titik atau diberikan penanda karakter tunggal
+  static uint8_t titikHitung = 0;
+  uart_write_bytes(UART_NUM_0, marker, 1); // penanda kemajuan
+  if (++titikHitung >= DOT_MAX) {
+    titikHitung = 0;
     uart_write_bytes(UART_NUM_0, "\n", 1);
   }
 }
 
 
-/************** task monitoring ***************/
+/************** pemantauan tugas ***************/
 
 #if ESP_ARDUINO_VERSION >= ESP_ARDUINO_VERSION_VAL(3, 1, 0)
 
@@ -878,171 +873,171 @@ static const char* getTaskStateString(eTaskState state) {
   }
 }
 
-static void statsTask(void *arg) { 
-  // Output real time task stats periodically
+static void statsTask(void *argumen) { 
+  // Keluarkan statistik tugas real time secara berkala
   #define STATS_TASK_PRIO     10
-  #define STATS_INTERVAL      30000 // ms
-  #define ARRAY_SIZE_OFFSET   40   // Increase this if ESP_ERR_INVALID_SIZE
+  #define STATS_INTERVAL      30000 // Milidetik
+  #define ARRAY_SIZE_OFFSET   40   // Naikkan bila terjadi ESP_ERR_INVALID_SIZE
 
-  bool onceOnly = *(bool*)arg; 
-  esp_err_t ret = ESP_OK;  
-  TaskStatus_t *statsArray = NULL;
-  UBaseType_t statsArraySize;
-  static configRUN_TIME_COUNTER_TYPE prevRunCounter = 0;
-  configRUN_TIME_COUNTER_TYPE runCounter;
+  bool sekaliKhusus = *(bool*)argumen; 
+  esp_err_t hasilBalik = ESP_OK;  
+  TaskStatus_t *statistikLarik = NULL;
+  UBaseType_t statistikLarikUkuranData;
+  static configRUN_TIME_COUNTER_TYPE sebelumnyaJalanPencacah = 0;
+  configRUN_TIME_COUNTER_TYPE jalanPencacah;
   
   do {
     delay(STATS_INTERVAL);
 
-    do { // fake loop for breaks
-      // Allocate array to store current task states
-      statsArraySize = uxTaskGetNumberOfTasks() + ARRAY_SIZE_OFFSET;
-      statsArray = (TaskStatus_t *)malloc(sizeof(TaskStatus_t) * statsArraySize);
-      if (statsArray == NULL) {
-        ret = ESP_ERR_NO_MEM;
+    do { // loop palsu untuk istirahat
+      // Alokasi array untuk menyimpan keadaan tugas kini
+      statistikLarikUkuranData = uxTaskGetNumberOfTasks() + ARRAY_SIZE_OFFSET;
+      statistikLarik = (TaskStatus_t *)malloc(sizeof(TaskStatus_t) * statistikLarikUkuranData);
+      if (statistikLarik == NULL) {
+        hasilBalik = ESP_ERR_NO_MEM;
         break;
       }
 
-      // Get current task states
-      statsArraySize = uxTaskGetSystemState(statsArray, statsArraySize, &runCounter);
-      if (statsArraySize == 0) {
-        ret = ESP_ERR_INVALID_SIZE;
+      // Dapatkan keadaan tugas kini
+      statistikLarikUkuranData = uxTaskGetSystemState(statistikLarik, statistikLarikUkuranData, &jalanPencacah);
+      if (statistikLarikUkuranData == 0) {
+        hasilBalik = ESP_ERR_INVALID_SIZE;
         break;
       }
 
-      // Calculate total_elapsed_time in units of run time stats clock period
-      if (runCounter - prevRunCounter == 0) {
-        ret = ESP_ERR_INVALID_STATE;
+      // Hitung total_elapse_time dalam satuan statistik waktu berjalan perioda jam
+      if (jalanPencacah - sebelumnyaJalanPencacah == 0) {
+        hasilBalik = ESP_ERR_INVALID_STATE;
         break;
       }
 
       LOG_RAW("\nTask stats interval %ds on %u cores\n", STATS_INTERVAL / 1000, CONFIG_FREERTOS_NUMBER_OF_CORES);
       LOG_RAW("\n| %-16s | %-10s | %-3s | %-4s | %-6s |\n", "Task name", "State", "Pri", "Core", "Core%");
       LOG_RAW("|------------------|------------|-----|------|--------|\n"); 
-      // Match each task in start_array to those in the end_array
-      for (int i = 0; i < statsArraySize; i++) {
-        float percentage_time = ((float)statsArray[i].ulRunTimeCounter * 100.0f) / runCounter;
-        UBaseType_t coreId = statsArray[i].xCoreID;
+      // Cocokkan tugas dalam larik awal dengan larik akhir.
+      for (int i = 0; i < statistikLarikUkuranData; i++) {
+        float percentage_Waktu = ((float)statistikLarik[i].ulRunTimeCounter * 100.0f) / jalanPencacah;
+        UBaseType_t coreId = statistikLarik[i].xCoreID;
         delay(5);
         LOG_RAW("| %-16s | %-10s | %3u | %4c | %5.1f%% |\n", 
-          statsArray[i].pcTaskName, getTaskStateString(statsArray[i].eCurrentState), (int)statsArray[i].uxCurrentPriority, coreId == tskNO_AFFINITY ? '*' : '0' + (int)coreId, percentage_time);
+          statistikLarik[i].pcTaskName, getTaskStateString(statistikLarik[i].eCurrentState), (int)statistikLarik[i].uxCurrentPriority, coreId == tskNO_AFFINITY ? '*' : '0' + (int)coreId, percentage_Waktu);
       }
       LOG_RAW("|------------------|------------|-----|------|--------|\n"); 
     } while (false);
 
-    prevRunCounter = runCounter;
-    free(statsArray);
-    if (ret != ESP_OK) LOG_WRN("Failed to start task monitoring %s", espErrMsg(ret));
-  } while (!onceOnly);
+    sebelumnyaJalanPencacah = jalanPencacah;
+    free(statistikLarik);
+    if (hasilBalik != ESP_OK) LOG_WRN("Failed to start task monitoring %s", espErrMsg(hasilBalik));
+  } while (!sekaliKhusus);
   vTaskDelete(NULL);
 }
 
 void runTaskStats(bool _onceOnly) {
-  // invoke task stats monitoring
-  static bool onceOnly = _onceOnly;
-  // Allow other core to finish initialization
+  // jalankan stat tugas pemantauan
+  static bool sekaliKhusus = _onceOnly;
+  // Ijinkan inti lain untuk menyelesaikan inisialisasi
   vTaskDelay(pdMS_TO_TICKS(100));
-  // Create and start stats task
-  xTaskCreatePinnedToCore(statsTask, "statsTask", 4096, &onceOnly, STATS_TASK_PRIO, NULL, tskNO_AFFINITY);
+  // Buat dan mulai tugas statistik
+  xTaskCreatePinnedToCore(statsTask, "statsTask", 4096, &sekaliKhusus, STATS_TASK_PRIO, NULL, tskNO_AFFINITY);
 }
 #endif
 
-// Check memory statistics and log warnings if limits are low.
-void checkMemory(const char* source) {
-    // Read memory values once to ensure one consistent reading.
-    const uint32_t free_heap  = ESP.getFreeHeap();
-    const uint32_t max_alloc  = ESP.getMaxAllocHeap();
-    const uint32_t min_free   = ESP.getMinFreeHeap();
-    const uint32_t free_psram = ESP.getFreePsram();
+// Periksa statistik memori dan peringatan log bila batas rendah.
+void checkMemory(const char* sumber) {
+    // Baca nilai memori sekali untuk memastikan satu pembacaan yang konsisten.
+    const uint32_t bebas_Heap  = ESP.getFreeHeap();
+    const uint32_t maksimum_Alloc  = ESP.getMaxAllocHeap();
+    const uint32_t minimum_Bebas   = ESP.getMinFreeHeap();
+    const uint32_t bebas_Psram = ESP.getFreePsram();
 
-    // Determine the source label safely to prevent null pointer access.
-    const char* label = (source != nullptr && source[0] != '\0') ? source : "Setup";
+    // Tentukan label sumber dengan aman untuk mencegah akses penunjuk kosong.
+    const char* label = (sumber != nullptr && sumber[0] != '\0') ? sumber : "Setup";
 
     LOG_INF("%s Free: heap %lu, block: %lu, min: %lu, pSRAM %lu", 
             label, 
-            static_cast<unsigned long>(free_heap), 
-            static_cast<unsigned long>(max_alloc), 
-            static_cast<unsigned long>(min_free), 
-            static_cast<unsigned long>(free_psram));
+            static_cast<unsigned long>(bebas_Heap), 
+            static_cast<unsigned long>(maksimum_Alloc), 
+            static_cast<unsigned long>(minimum_Bebas), 
+            static_cast<unsigned long>(bebas_Psram));
 
-    // Log a warning if the free heap is below the limit.
-    if (free_heap < WARN_HEAP) {
+    // Catat peringatan jika tumpukan bebas berada di bawah batas.
+    if (bebas_Heap < WARN_HEAP) {
         LOG_WRN("Free heap only %lu, min %lu", 
-                static_cast<unsigned long>(free_heap), 
-                static_cast<unsigned long>(min_free));
+                static_cast<unsigned long>(bebas_Heap), 
+                static_cast<unsigned long>(minimum_Bebas));
     }
 
-    // Log a warning if the maximum allocatable block is below the limit.
-    if (max_alloc < WARN_ALLOC) {
+    // Log peringatan jika blok maksimum dapat dialokasikan berada di bawah batas.
+    if (maksimum_Alloc < WARN_ALLOC) {
         LOG_WRN("Max allocatable heap block is only %lu", 
-                static_cast<unsigned long>(max_alloc));
+                static_cast<unsigned long>(maksimum_Alloc));
     }
 
-    // Run task statistics if the source is empty and debug is enabled.
-    if ((source == nullptr || source[0] == '\0') && DEBUG_MEM) {
+    // Jalankan statistik tugas bila sumber kosong dan debug diaktifkan.
+    if ((sumber == nullptr || sumber[0] == '\0') && DEBUG_MEM) {
         runTaskStats();
     }
 }
 
-uint32_t checkStackUse(TaskHandle_t thisTask, int taskIdx) {
-  // get minimum free stack size for task since started
-  // taskIdx used to index minStack[] array
-  static uint32_t minStack[20]; 
-  uint32_t freeStack = 0;
-  if (thisTask != NULL) {
-    freeStack = (uint32_t)uxTaskGetStackHighWaterMark(thisTask);
-    if (!minStack[taskIdx]) {
-      minStack[taskIdx] = freeStack; // initialise
-      LOG_INF("Task %s on core %d, initial stack space %lu", pcTaskGetTaskName(thisTask), xPortGetCoreID(), freeStack);
+uint32_t checkStackUse(TaskHandle_t iniTugas, int indeksTugas) {
+  // get minimum ukuran stack bebas untuk tugas sejak dimulai
+  // askIdx digunakan untuk indeks minstack[] array
+  static uint32_t tumpukanMinimum[20]; 
+  uint32_t bebasTumpukan = 0;
+  if (iniTugas != NULL) {
+    bebasTumpukan = (uint32_t)uxTaskGetStackHighWaterMark(iniTugas);
+    if (!tumpukanMinimum[indeksTugas]) {
+      tumpukanMinimum[indeksTugas] = bebasTumpukan; // initialise
+      LOG_INF("Task %s on core %d, initial stack space %lu", pcTaskGetTaskName(iniTugas), xPortGetCoreID(), bebasTumpukan);
     }
-    if (freeStack < minStack[taskIdx]) {
-      minStack[taskIdx] = freeStack;
-      if (freeStack < MIN_STACK_FREE) LOG_WRN("Task %s on core %d, stack space only: %lu", pcTaskGetTaskName(thisTask), xPortGetCoreID(), freeStack);
-      else LOG_INF("Task %s on core %d, stack space reduced to %lu", pcTaskGetTaskName(thisTask), xPortGetCoreID(), freeStack);
+    if (bebasTumpukan < tumpukanMinimum[indeksTugas]) {
+      tumpukanMinimum[indeksTugas] = bebasTumpukan;
+      if (bebasTumpukan < MIN_STACK_FREE) LOG_WRN("Task %s on core %d, stack space only: %lu", pcTaskGetTaskName(iniTugas), xPortGetCoreID(), bebasTumpukan);
+      else LOG_INF("Task %s on core %d, stack space reduced to %lu", pcTaskGetTaskName(iniTugas), xPortGetCoreID(), bebasTumpukan);
     }
   }
-  return freeStack;
+  return bebasTumpukan;
 }
 
-/************************ system info **************************/
+/************************ info sistem **************************/
 
 #include <driver/gpio.h>
 #include "esp32-hal-periman.h"
 
 static void printGpioInfo() {
-  // from https://github.com/espressif/arduino-esp32/blob/master/cores/esp32/chip-debug-report.cpp
+  // Berasal dari https://github.com/espressif/arduino-esp32/blob/master/cores/esp32/chip-debug-report.cpp
   LOG_RAW("Assigned GPIO Info:\n");
   for (uint8_t i = 0; i < SOC_GPIO_PIN_COUNT; i++) {
-    if (!perimanPinIsValid(i)) continue;  //invalid pin
+    if (!perimanPinIsValid(i)) continue;  //patok tidak valid
     peripheral_bus_type_t type = perimanGetPinBusType(i);
-    if (type == ESP32_BUS_TYPE_INIT) continue;  //unused pin
+    if (type == ESP32_BUS_TYPE_INIT) continue;  //pin tidak digunakan
 
     char gpioInf[100];
     char* p = gpioInf;
 #if defined(BOARD_HAS_PIN_REMAP)
     int dpin = gpioNumberToDigitalPin(i);
-    if (dpin < 0) continue;  //pin is not exported
+    if (dpin < 0) continue;  //pin tidak diekspor
     else p+= sprintf(p, "  D%-3d|%4u : ", dpin, i);
 #else
     p+= sprintf(p, "  %4u : ", i);
 #endif
-    const char *extra_type = perimanGetPinBusExtraType(i);
-    if (extra_type) p+= sprintf(p, "%s", extra_type);
+    const char *extra_Jenis = perimanGetPinBusExtraType(i);
+    if (extra_Jenis) p+= sprintf(p, "%s", extra_Jenis);
     else p+= sprintf(p, "%s", perimanGetTypeName(type));
-    int8_t bus_number = perimanGetPinBusNum(i);
-    if (bus_number != -1) p+= sprintf(p, "[%u]", bus_number);
+    int8_t bus_NomorUrut = perimanGetPinBusNum(i);
+    if (bus_NomorUrut != -1) p+= sprintf(p, "[%u]", bus_NomorUrut);
 
-    int8_t bus_channel = perimanGetPinBusChannel(i);
-    if (bus_channel != -1) p+= sprintf(p, "[%u]", bus_channel);
+    int8_t bus_KanalData = perimanGetPinBusChannel(i);
+    if (bus_KanalData != -1) p+= sprintf(p, "[%u]", bus_KanalData);
     *p = 0;
     delay(5);
     LOG_RAW("%s\n", gpioInf);
   }
 }
 
-// display partition map
+// tampilkan peta partisi
 const char* partitionTypeToStr(uint8_t type) {
-  // Map type to string
+  // Tipe peta pada string
   switch (type) {
     case ESP_PARTITION_TYPE_APP: return "APP";
     case ESP_PARTITION_TYPE_DATA: return "DATA";
@@ -1051,7 +1046,7 @@ const char* partitionTypeToStr(uint8_t type) {
 }
 
 const char* partitionSubtypeToStr(uint8_t type, uint8_t subtype) {
-  // Map subtype to string based on type
+  // Map subtype ke string berdasarkan tipe
   if (type == ESP_PARTITION_TYPE_APP) {
     switch (subtype) {
       case ESP_PARTITION_SUBTYPE_APP_FACTORY: return "Factory";
@@ -1078,12 +1073,12 @@ const char* partitionSubtypeToStr(uint8_t type, uint8_t subtype) {
 }
 
 static void printPartitionTable() {
-  // print all partitions
+  // tampilkan semua partisi
   delay(10);
   LOG_RAW("%-12s %-6s %-12s %-10s %-12s %-10s", "Partition", "Type", "Subtype", "Address", "Size", "Encrypted\n");
   LOG_RAW("-----------------------------------------------------------------\n");
 
-  // Get iterator for all partitions
+  // Dapatkan iterator untuk semua partisi
   esp_partition_iterator_t iter = esp_partition_find(ESP_PARTITION_TYPE_ANY, ESP_PARTITION_SUBTYPE_ANY, NULL);
 
   if (iter == NULL) {
@@ -1091,37 +1086,37 @@ static void printPartitionTable() {
     return;
   }
 
-  // Iterate through all partitions
+  // Memulai melalui semua partisi
   do {
-    const esp_partition_t* part = esp_partition_get(iter);
-    const char* typeStr = partitionTypeToStr(part->type);
-    const char* subtypeStr = partitionSubtypeToStr(part->type, part->subtype);
-    const char* label = part->label;
+    const esp_partition_t* bagian = esp_partition_get(iter);
+    const char* jenisTeks = partitionTypeToStr(bagian->type);
+    const char* subtypeTeks = partitionSubtypeToStr(bagian->type, bagian->subtype);
+    const char* label = bagian->label;
     delay(5);
     LOG_RAW("%-12s %-6s %-12s 0x%08lX %-12s %-10s\n",
-      label, typeStr, subtypeStr, part->address, fmtSize(part->size), part->encrypted ? "Yes" : "No");
+      label, jenisTeks, subtypeTeks, bagian->address, fmtSize(bagian->size), bagian->encrypted ? "Yes" : "No");
     iter = esp_partition_next(iter);
   } while (iter != NULL);
 
-  // Free iterator
+  // Iterator bebas
   esp_partition_iterator_release(iter);
 }
 
 void showSys() {
-  // output system details to web log
+  // rincian sistem keluaran ke log web
   logLine();
   boardInfo();
   logLine();
   LOG_RAW("%s v%s, arduino-esp32 v%s\n", APP_NAME, APP_VER, ESP_ARDUINO_VERSION_STR);
 #ifdef IS_ADBLOCKER
-  // show uptime and clock state
-  char upTime[20];
-  formatElapsedTime(upTime, millis());
-  time_t nowEpoch = getEpoch();
-  char clockStr[20];
-  strftime(clockStr, sizeof(clockStr), "%Y-%m-%d %H:%M:%S", localtime(&nowEpoch));
-  LOG_RAW("Uptime %s (d-hh:mm:ss), clock %s %s (%s)\n", upTime, clockStr, timezone, timeSynchronized ? "NTP synced" : "not NTP synced");
-  dnsStats(); // DNS counters
+  // muncul waktu dan kondisi jam
+  char tersambungWaktu[20];
+  formatElapsedTime(tersambungWaktu, millis());
+  time_t sekarangEpok = getEpoch();
+  char jamSistemTeks[20];
+  strftime(jamSistemTeks, sizeof(jamSistemTeks), "%Y-%m-%d %H:%M:%S", localtime(&sekarangEpok));
+  LOG_RAW("Uptime %s (d-hh:mm:ss), clock %s %s (%s)\n", tersambungWaktu, jamSistemTeks, timezone, waktuSinkron ? "NTP synced" : "not NTP synced");
+  dnsStats(); // Penhitungan DNS
 #endif
   logLine();
   printPartitionTable();
@@ -1134,8 +1129,8 @@ void showSys() {
 }
 
 void showHWM(const char* msg) {
-  uint32_t freeStack = (uint32_t)uxTaskGetStackHighWaterMark(NULL);
-  LOG_DBG("%s: stack for task %s has min %lu bytes",  msg, pcTaskGetName(NULL), freeStack);
+  uint32_t bebasTumpukan = (uint32_t)uxTaskGetStackHighWaterMark(NULL);
+  LOG_DBG("%s: stack for task %s has min %lu bytes",  msg, pcTaskGetName(NULL), bebasTumpukan);
   delay(250);
 }
 

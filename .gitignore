@@ -1,0 +1,15 @@
+# Berkas lokal perangkat
+/data/configs.txt
+/data/*.pem
+/data/*.key
+/data/*.log
+/data/log.txt
+*.bin
+*.elf
+*.map
+.env
+.env.*
+__pycache__/
+.vscode/
+.idea/
+build/

@@ -1,16 +1,15 @@
 /*
-  Capture ESP32 Cam JPEG images into a AVI file and store on SD
-  matches file writes to the SD card sector size.
-  AVI files stored on the SD card can also be selected and streamed to a browser.
+Susun JPEG dari ESP32-CAM menjadi AVI dan selaraskan penulisan
+dengan ukuran sektor kartu SD. Peramban dapat memutar kembali rekaman.
 
-  s60sc 2020 - 2026
+s60sc 2020–2026
 */
 
 #include "appGlobals.h"
 
 #ifndef AUXILIARY
 
-#include <charconv> // Required for std::from_chars (better atoi)
+#include <charconv> // Urai bilangan dengan std::from_chars.
 #if INCLUDE_AF
 #if __has_include("../libraries/OV5640_Auto_Focus_for_ESP32_Camera/src/ESP32_OV5640_AF.h")
 #include <ESP32_OV5640_AF.h>
@@ -20,151 +19,151 @@ OV5640 ov5640AF = OV5640();
 #endif
 #endif // INCLUDE_AF
 
-// user parameters set from web
-bool useMotion = true; // whether to use camera for motion detection (with motionDetect.cpp)
-bool forceRecord = false; // Recording enabled by rec button or dashcam
+// parameter pengguna ditata dari web
+bool gunakanDeteksiGerak = true; // Gunakan kamera untuk mendeteksi gerak melalui motionDetect.cpp
+bool paksaRekam = false; // Merekam diaktifkan oleh tombol rec atau srikam
 
-// motion detection parameters
-int moveStartChecks = 5; // checks per second for start motion
-int moveStopSecs = 2; // secs between each check for stop, also determines post motion time
-int maxFrames = 20000; // maximum number of frames in video before auto close
+// parameter deteksi gerak
+int gerakAwalPemeriksaan = 5; // pemeriksaan per detik untuk awal gerak
+int gerakBerhentiDetik = 2; // detik antara setiap pemeriksaan untuk berhenti, juga menentukan waktu gerak post
+int batasBingkai = 20000; // jumlah maksimum bingkai dalam video sebelum menutup otomatis
 
-// record timelapse avi independently of motion capture, file name has same format as avi except ends with T
-int tlSecsBetweenFrames; // too short interval will interfere with other activities
-int tlDurationMins; // a new file starts when previous ends
-int tlPlaybackFPS;  // rate to playback the timelapse, min 1
+// catatan waktu berlalu avi independen dari penangkapan gerak, nama berkas memiliki format yang sama seperti avi kecuali berakhir dengan T
+int tlDetikAntaraBingkaiTotal; // jeda terlalu pendek akan mengganggu kegiatan lain
+int tlDurasiMenit; // sebuah berkas baru dimulai ketika akhir sebelumnya
+int tlPemutaranFPS;  // laju untuk memutar selang waktu, min 1
 
-// status & control fields
+// status & daerah kontrol
 uint8_t FPS = 0;
-static uint16_t FPSinterval; // cycle time per frame
-bool nightTime = false;
-uint8_t fsizePtr; // index to frameData[]
-uint8_t minSeconds = 5; // default min video length (includes POST_MOTION_TIME)
-bool doRecording = true; // whether to capture to SD or not
-uint8_t xclkMhz = 20; // camera clock rate MHz
-bool doKeepFrame = false;
-static bool haveSrt = false;
-char camModel[11];
+static uint16_t FPSinterval; // waktu siklus per bingkai
+bool waktuMalam = false;
+uint8_t fsizePenunjuk; // indeks ke dataBingkai[]
+uint8_t jumlahDetikMinimum = 5; // panjang video min baku (includes POST_MOTION_TIME)
+bool jalankanPerekaman = true; // apakah menangkap SD atau tidak
+uint8_t xclkMhz = 20; // tingkat jam kamera MHz
+bool jalankanSimpanBingkai = false;
+static bool punyaSrt = false;
+char modelKamera[11];
 static int siodGpio = SIOD_GPIO_NUM;
 static int siocGpio = SIOC_GPIO_NUM;
-size_t maxFrameBuffSize;
-static int frameLimit;
-char saveFailure[SF_LEN] = {0};
+size_t maksimumBingkaiTampunganUkuranData;
+static int limitBingkai;
+char simpanDataKegagalan[SF_LEN] = {0};
 
-// SD card storage buffer (kept global to avoid struct bloat)
+// Buffer penyimpanan kartu SD (disimpan global untuk menghindari bloat struktur)
 uint8_t iSDbuffer[(RAMSIZE + CHUNK_HDR) * 2];
-static File aviFile;
-static char aviFileName[FILE_NAME_LEN];
+static File aviBerkas;
+static char aviBerkasNama[FILE_NAME_LEN];
 
-// SD playback objects (kept global to avoid struct bloat)
-static File playbackFile;
-static char partName[FILE_NAME_LEN];
-bool doPlayback = false; // controls playback
+// Objek pemutaran SD (disimpan global untuk menghindari derap struktur)
+static File pemutaranBerkas;
+static char bagianNama[FILE_NAME_LEN];
+bool jalankanPemutaran = false; // kontrol memutar
 
-// State structure for processFrame to reduce active registers and optimize cache.
-// Fields are grouped by size and ordered by first access to optimize hardware prefetcher.
+// Struktur negara untuk prosesFrame untuk mengurangi register aktif dan optimasi cache.
+// Ruas dikelompokkan menurut ukuran dan diperintahkan oleh akses pertama untuk mengoptimalkan perangkat keras prefetcher.
 struct MotionCheckState {
-  // 4-byte fields (ordered by first access)
-  uint32_t lastRecoveryTime;    // First access: recovery check
-  uint32_t recoveryAttempts;    // Second access: recovery check
-  uint32_t lastFrameRefWarning; // Third access: frame retention check
-  uint32_t lastStallLogTime;    // Fourth access: stream stall check
-  int32_t  lastStalledStream;   // Fifth access: stream stall check
+  // Ruas 4-byte (dipesan oleh akses pertama)
+  uint32_t lastRecoveryTime;    // Akses pertama: pemeriksaan pemulihan
+  uint32_t recoveryAttempts;    // Akses kedua: pemeriksaan pemulihan
+  uint32_t lastFrameRefWarning; // Akses ketiga: pemeriksaan retensi bingkai
+  uint32_t lastStallLogTime;    // Akses keempat: pemeriksaan stream strup
+  int32_t  lastStalledStream;   // Akses kelima: pemeriksaan stream stru
   
-  // 1-byte fields (ordered by first access)
-  bool     haveMotion;          // Sixth access: motion state
-}; // Total size: 21 bytes + 3 bytes padding = 24 bytes (fits in one cache line)
+  // 1-byte fields (dipesan oleh akses pertama)
+  bool     haveMotion;          // Akses keenam: keadaan gerak
+}; // Total ukuran: 21 bytes + 3 bytes padding = 24 bytes (cocok dalam satu baris cache)
 
 static MotionCheckState motionState = {0, 0, 0, 0, -1, false};
 
-// State structure for AVI recording to reduce active registers and optimize cache.
-// Fields are grouped by size and ordered by first access to optimize hardware prefetcher.
+// Struktur negara untuk rekaman AVI untuk mengurangi register aktif dan optimasi cache.
+// Ruas dikelompokkan menurut ukuran dan diperintahkan oleh akses pertama untuk mengoptimalkan perangkat keras prefetcher.
 struct AviRecordState {
-  // 4-byte fields (ordered by first access in openAvi/saveFrame/closeAvi)
-  uint32_t oTime;         // Time required to open the AVI file.
-  uint32_t startTime;     // Timestamp when the recording started.
-  uint32_t dTimeTot;      // Total time spent monitoring or decoding frames.
-  uint32_t fTimeTot;      // Total time spent buffering frame data.
-  uint32_t wTimeTot;      // Total time spent writing data to the SD card.
-  uint32_t vidSize;       // Total accumulated size of the recorded video.
-  size_t highPoint;       // Current write position in the SD buffer.
-  uint32_t cTime;         // Time required to close and finalize the AVI file.
+  // Ruas 4-byte (dipesan oleh akses pertama dalam openAvi/saveFrame/closeAvi)
+  uint32_t oTime;         // Waktu yang diperlukan untuk membuka berkas AVI.
+  uint32_t waktuMulai;     // Tanda waktu ketika rekaman dimulai.
+  uint32_t dTimeTot;      // Total waktu menghabiskan pemantauan atau rangka decoding.
+  uint32_t fTimeTot;      // Total waktu yang dihabiskan untuk menyangga data bingkai.
+  uint32_t wTimeTot;      // Total waktu yang dihabiskan menulis data ke kartu SD.
+  uint32_t vidSize;       // Jumlah total ukuran rekaman video.
+  size_t highPoint;       // Posisi tulis saat ini di penyangga SD.
+  uint32_t cTime;         // Waktu yang diperlukan untuk menutup dan menyelesaikan berkas AVI.
   
-  // 2-byte fields
-  uint16_t frameCnt;      // Total number of frames recorded.
-}; // Total size: 34 bytes + 2 bytes padding = 36 bytes
+  // Ruas 2-byte
+  uint16_t jumlahBingkai;      // Jumlah bingkai yang direkam.
+}; // Total ukuran: 34 byte + 2 bytes padding = 36 byte
 
-static AviRecordState recordState = {0};
+static AviRecordState rekamKeadaan = {0};
 
-// State structure for AVI playback to reduce active registers and optimize cache.
-// Fields are grouped by size and ordered by first access to optimize hardware prefetcher.
+// Struktur negara bagian untuk pemutaran AVI untuk mengurangi register aktif dan optimasi cache.
+// Ruas dikelompokkan menurut ukuran dan diperintahkan oleh akses pertama untuk mengoptimalkan perangkat keras prefetcher.
 struct AviPlaybackState {
-  // 4-byte fields (ordered by first access in openSDfile/getNextFrame/readSD)
-  uint32_t recDuration;   // Original recording duration in seconds.
-  uint32_t sTime;         // Timestamp when the streaming playback started.
-  uint32_t hTime;         // Timestamp of the last HTTP send operation.
-  uint32_t hTimeTot;      // Total time spent on HTTP send operations.
-  uint32_t tTimeTot;      // Total time spent waiting for frame rate intervals.
-  size_t remainingFrame;  // Number of bytes remaining in the current JPEG frame.
-  size_t buffLen;         // Length of the current data block read from the SD card.
-  size_t buffOffset;      // Current read offset within the playback buffer.
-  size_t readLen;         // Number of bytes read in the latest SD card operation.
-  TickType_t lastWake;    // Tick count of the last frame rate delay.
-  TickType_t period;      // Tick duration for the target playback frame rate.
-  uint32_t vidSize;       // Total accumulated size of the streamed video data.
-  uint32_t fTimeTot;      // Total time spent processing playback buffers.
-  uint32_t wTimeTot;      // Total time spent reading from the SD card.
+  // Ruas 4-byte (dipesan oleh akses pertama dalam openSDfile/get NextFrame/readSD)
+  uint32_t recDuration;   // Rekaman asli durasi dalam detik.
+  uint32_t sTime;         // Penanda waktu ketika pemutaran streaming dimulai.
+  uint32_t hTime;         // Penanda waktu dari operasi terakhir yang dikirim HTTP.
+  uint32_t hTimeTot;      // Total waktu yang dihabiskan pada operasi mengirim HTTP.
+  uint32_t tTimeTot;      // Total waktu yang dihabiskan menunggu jeda bingkai rate.
+  size_t remainingFrame;  // Jumlah bita yang tersisa dalam bingkai JPEG saat ini.
+  size_t buffLen;         // Panjang dari blok data kini dibaca dari kartu SD.
+  size_t buffOffset;      // Terbaca offset saat ini dalam buffer pemutaran.
+  size_t readLen;         // Jumlah byte dibaca dalam operasi kartu SD terbaru.
+  TickType_t lastWake;    // Hitung mundur dari penundaan tingkat bingkai terakhir.
+  TickType_t period;      // Durasi tik bagi laju bingkai putar target.
+  uint32_t vidSize;       // Total ukuran data video yang distreaming.
+  uint32_t fTimeTot;      // Total waktu yang dihabiskan untuk memproses penyangga pemutaran.
+  uint32_t wTimeTot;      // Total waktu menghabiskan membaca dari kartu SD.
   
-  // 2-byte fields
-  uint16_t recFPSinterval;// Milliseconds between frames for the recorded FPS.
-  uint16_t frameCnt;      // Total number of frames streamed during playback.
+  // Ruas 2-byte
+  uint16_t recFPSinterval;// Milidetik antara bingkai untuk FPS direkam.
+  uint16_t jumlahBingkai;      // Jumlah bingkai yang distreamingkan selama pemutaran.
   
-  // 1-byte fields
-  uint8_t recFPS;         // Original recorded frames per second.
-  bool remainingBuff;     // Flag indicating if the current buffer still contains data.
-  bool completedPlayback; // Flag indicating if playback finished normally.
-}; // Total size: 63 bytes + 1 byte padding = 64 bytes (fits exactly in one cache line)
+  // Ruas 1-byte
+  uint8_t recFPS;         // Frame asli yang direkam per detik.
+  bool remainingBuff;     // Tandai jika penyangga saat ini masih berisi data.
+  bool completedPlayback; // Tandai jika pemutaran selesai secara normal.
+}; // Total ukuran: 63 bytes + 1 byte padding = 64 bytes (Fits tepatnya dalam satu baris cache)
 
-static AviPlaybackState playbackState = {0};
+static AviPlaybackState pemutaranKeadaan = {0};
 
-// task control
-TaskHandle_t captureHandle = NULL;
-TaskHandle_t playbackHandle = NULL;
-static SemaphoreHandle_t readSemaphore;
-SemaphoreHandle_t frameSemaphore[MAX_STREAMS] = {NULL};
-SemaphoreHandle_t motionSemaphore = NULL;
+// kontrol tugas
+TaskHandle_t peganganTangkap = NULL;
+TaskHandle_t pemutaranPegangan = NULL;
+static SemaphoreHandle_t bacaSemafor;
+SemaphoreHandle_t semaforBingkai[MAX_STREAMS] = {NULL};
+SemaphoreHandle_t semaforGerakan = NULL;
 SemaphoreHandle_t aviMutex = NULL;
-static SemaphoreHandle_t frameReadySemaphore = NULL; // Event-driven wait for kept frame
-static std::atomic<bool> isPlaying = false; // controls playback on app
-std::atomic<bool> isCapturing = false;
-std::atomic<bool> stopPlayback = false; // controls if playback allowed
-bool timeLapseOn = false;
-int dashCamOn = 0; // whether to use / duration of dashcam style continuous recording
+static SemaphoreHandle_t bingkaiSiapSemafor = NULL; // Didorong-pertunjukan-acara menunggu untuk menjaga bingkai
+static std::atomic<bool> apakahMemutar = false; // kontrol pemutaran pada aplikasi
+std::atomic<bool> sedangMerekam = false;
+std::atomic<bool> stopPlayback = false; // kontrol bila diputar diijinkan
+bool selangWaktuAktif = false;
+int dasborKameraAktif = 0; // apakah menggunakan / durasi gaya dashcam terus merekam
 
-framesize_t maxFS = FRAMESIZE_SVGA; // default
+framesize_t fSMaksimum = FRAMESIZE_SVGA; // default
 
 struct CapturedFrameRef {
   camera_fb_t* frame = nullptr;
   uint8_t references = 0;
 };
 
-DRAM_ATTR static StreamFrame streamFrame[MAX_STREAMS] = {};
-DRAM_ATTR static CapturedFrameRef capturedFrameRefs[CAMERA_FB_COUNT];
-DRAM_ATTR static bool streamFrameActive[MAX_STREAMS] = {};
-DRAM_ATTR static portMUX_TYPE capturedFrameMux = portMUX_INITIALIZER_UNLOCKED;
+DRAM_ATTR static StreamFrame bingkaiSiaran[MAX_STREAMS] = {};
+DRAM_ATTR static CapturedFrameRef tertangkapBingkaiRefs[CAMERA_FB_COUNT];
+DRAM_ATTR static bool siaranBingkaiAktif[MAX_STREAMS] = {};
+DRAM_ATTR static portMUX_TYPE tertangkapBingkaiMux = portMUX_INITIALIZER_UNLOCKED;
 
 static CapturedFrameRef* findCapturedFrameRef(camera_fb_t* frame) {
-  for (auto& frameRef : capturedFrameRefs) {
-    if (frameRef.frame == frame) return &frameRef;
+  for (auto& rujukanBingkai : tertangkapBingkaiRefs) {
+    if (rujukanBingkai.frame == frame) return &rujukanBingkai;
   }
   return nullptr;
 }
 
 static camera_fb_t* releaseCapturedFrameRefLocked(camera_fb_t* frame) {
-  CapturedFrameRef* frameRef = findCapturedFrameRef(frame);
-  if (frameRef == nullptr || frameRef->references == 0) return nullptr;
-  if (--frameRef->references == 0) {
-    frameRef->frame = nullptr;
+  CapturedFrameRef* rujukanBingkai = findCapturedFrameRef(frame);
+  if (rujukanBingkai == nullptr || rujukanBingkai->references == 0) return nullptr;
+  if (--rujukanBingkai->references == 0) {
+    rujukanBingkai->frame = nullptr;
     return frame;
   }
   return nullptr;
@@ -173,413 +172,413 @@ static camera_fb_t* releaseCapturedFrameRefLocked(camera_fb_t* frame) {
 bool retainCapturedFrame(camera_fb_t* frame) {
   if (frame == nullptr) return false;
 
-  bool retained = false;
-  portENTER_CRITICAL(&capturedFrameMux);
-  for (auto& frameRef : capturedFrameRefs) {
-    if (frameRef.frame == nullptr) {
-      frameRef.frame = frame;
-      frameRef.references = 1;
-      retained = true;
+  bool dipertahankan = false;
+  portENTER_CRITICAL(&tertangkapBingkaiMux);
+  for (auto& rujukanBingkai : tertangkapBingkaiRefs) {
+    if (rujukanBingkai.frame == nullptr) {
+      rujukanBingkai.frame = frame;
+      rujukanBingkai.references = 1;
+      dipertahankan = true;
       break;
     }
   }
-  portEXIT_CRITICAL(&capturedFrameMux);
-  return retained;
+  portEXIT_CRITICAL(&tertangkapBingkaiMux);
+  return dipertahankan;
 }
 
 void publishStreamFrame(uint8_t taskNum, camera_fb_t* frame) {
-  if (taskNum >= vidStreams || taskNum >= MAX_STREAMS || frameSemaphore[taskNum] == nullptr) return;
+  if (taskNum >= gambarAliran || taskNum >= MAX_STREAMS || semaforBingkai[taskNum] == nullptr) return;
 
-  bool published = false;
-  portENTER_CRITICAL(&capturedFrameMux);
-  if (streamFrameActive[taskNum] && streamFrame[taskNum].owner == nullptr) {
-    CapturedFrameRef* frameRef = findCapturedFrameRef(frame);
-    if (frameRef != nullptr && frameRef->references > 0) {
-      ++frameRef->references;
-      streamFrame[taskNum] = {frame, frame->buf, frame->len};
-      published = true;
+  bool diterbitkan = false;
+  portENTER_CRITICAL(&tertangkapBingkaiMux);
+  if (siaranBingkaiAktif[taskNum] && bingkaiSiaran[taskNum].owner == nullptr) {
+    CapturedFrameRef* rujukanBingkai = findCapturedFrameRef(frame);
+    if (rujukanBingkai != nullptr && rujukanBingkai->references > 0) {
+      ++rujukanBingkai->references;
+      bingkaiSiaran[taskNum] = {frame, frame->buf, frame->len};
+      diterbitkan = true;
     }
   }
-  portEXIT_CRITICAL(&capturedFrameMux);
+  portEXIT_CRITICAL(&tertangkapBingkaiMux);
 
-  if (published) xSemaphoreGive(frameSemaphore[taskNum]);
+  if (diterbitkan) xSemaphoreGive(semaforBingkai[taskNum]);
 }
 
 StreamFrame getStreamFrame(uint8_t taskNum) {
   if (taskNum >= MAX_STREAMS) return {};
 
   StreamFrame frame = {};
-  // Keep the slot occupied until release so a slow consumer cannot queue more frames.
-  portENTER_CRITICAL(&capturedFrameMux);
-  frame = streamFrame[taskNum];
-  portEXIT_CRITICAL(&capturedFrameMux);
+  // Menjaga slot diduduki sampai rilis sehingga konsumen lambat tidak dapat antrian lebih banyak bingkai.
+  portENTER_CRITICAL(&tertangkapBingkaiMux);
+  frame = bingkaiSiaran[taskNum];
+  portEXIT_CRITICAL(&tertangkapBingkaiMux);
   return frame;
 }
 
 void releaseStreamFrame(uint8_t taskNum, StreamFrame frame) {
   if (taskNum >= MAX_STREAMS || frame.owner == nullptr) return;
 
-  camera_fb_t* frameToReturn = nullptr;
-  portENTER_CRITICAL(&capturedFrameMux);
-  if (streamFrame[taskNum].owner == frame.owner) {
-    streamFrame[taskNum] = {};
-    frameToReturn = releaseCapturedFrameRefLocked(frame.owner);
+  camera_fb_t* bingkaiKeKembali = nullptr;
+  portENTER_CRITICAL(&tertangkapBingkaiMux);
+  if (bingkaiSiaran[taskNum].owner == frame.owner) {
+    bingkaiSiaran[taskNum] = {};
+    bingkaiKeKembali = releaseCapturedFrameRefLocked(frame.owner);
   }
-  portEXIT_CRITICAL(&capturedFrameMux);
+  portEXIT_CRITICAL(&tertangkapBingkaiMux);
 
-  if (frameToReturn != nullptr) esp_camera_fb_return(frameToReturn);
+  if (bingkaiKeKembali != nullptr) esp_camera_fb_return(bingkaiKeKembali);
 }
 
 void setStreamFrameActive(uint8_t taskNum, bool active) {
   if (taskNum >= MAX_STREAMS) return;
 
-  camera_fb_t* frameToReturn = nullptr;
-  portENTER_CRITICAL(&capturedFrameMux);
-  streamFrameActive[taskNum] = active;
-  if (streamFrame[taskNum].owner != nullptr) {
-    camera_fb_t* frame = streamFrame[taskNum].owner;
-    streamFrame[taskNum] = {};
-    frameToReturn = releaseCapturedFrameRefLocked(frame);
+  camera_fb_t* bingkaiKeKembali = nullptr;
+  portENTER_CRITICAL(&tertangkapBingkaiMux);
+  siaranBingkaiAktif[taskNum] = active;
+  if (bingkaiSiaran[taskNum].owner != nullptr) {
+    camera_fb_t* frame = bingkaiSiaran[taskNum].owner;
+    bingkaiSiaran[taskNum] = {};
+    bingkaiKeKembali = releaseCapturedFrameRefLocked(frame);
   }
-  portEXIT_CRITICAL(&capturedFrameMux);
+  portEXIT_CRITICAL(&tertangkapBingkaiMux);
 
-  if (frameToReturn != nullptr) esp_camera_fb_return(frameToReturn);
+  if (bingkaiKeKembali != nullptr) esp_camera_fb_return(bingkaiKeKembali);
 }
 
 void releaseCapturedFrame(camera_fb_t* frame) {
   if (frame == nullptr) return;
 
-  camera_fb_t* frameToReturn = nullptr;
-  portENTER_CRITICAL(&capturedFrameMux);
-  frameToReturn = releaseCapturedFrameRefLocked(frame);
-  portEXIT_CRITICAL(&capturedFrameMux);
+  camera_fb_t* bingkaiKeKembali = nullptr;
+  portENTER_CRITICAL(&tertangkapBingkaiMux);
+  bingkaiKeKembali = releaseCapturedFrameRefLocked(frame);
+  portEXIT_CRITICAL(&tertangkapBingkaiMux);
 
-  if (frameToReturn != nullptr) esp_camera_fb_return(frameToReturn);
+  if (bingkaiKeKembali != nullptr) esp_camera_fb_return(bingkaiKeKembali);
 }
 
-/**************** capture AVI  ************************/
+/**************** menangkap AVI  ************************/
 
-// Consolidated AVI chunk header creation logic to reduce code size and improve maintainability.
-static inline size_t buildAviChunkHeader(uint8_t* buffer, size_t jpegLen) {
-  uint16_t filler = (4 - (jpegLen & 0x00000003)) & 0x00000003;
-  size_t jpegSize = jpegLen + filler;
-  memcpy(buffer, dcBuf, 4);
+// Konsolidasi AVI potongan header penciptaan logika untuk mengurangi ukuran kode dan meningkatkan ketahanan.
+static inline size_t buildAviChunkHeader(uint8_t* buffer, size_t panjangJpeg) {
+  uint16_t filler = (4 - (panjangJpeg & 0x00000003)) & 0x00000003;
+  size_t jpegSize = panjangJpeg + filler;
+  memcpy(buffer, dcWadah, 4);
   memcpy(buffer + 4, &jpegSize, 4);
   return jpegSize;
 }
 
 static void openAvi() {
-  // derive filename from date & time, store in date folder
-  // time to open a new file on SD increases with the number of files already present
-  recordState.oTime = millis();
-  LOG_CMD("#SR"); // notify browser of recording start
-  dateFormat(partName, sizeof(partName), true);
-  STORAGE.mkdir(partName); // make date folder if not present
-  dateFormat(partName, sizeof(partName), false);
-  // open avi file with temporary name
-  aviFile = STORAGE.open(AVITEMP, FILE_WRITE);
-  recordState.oTime = millis() - recordState.oTime;
-  LOG_VRB("File opening time: %lums", recordState.oTime);
+  // memperoleh nama berkas dari tanggal & waktu, simpan dalam folder tanggal
+  // waktu untuk membuka berkas baru pada SD meningkat dengan jumlah berkas sudah ada
+  rekamKeadaan.oTime = millis();
+  LOG_CMD("#SR"); // beritahu peramban awal rekaman
+  dateFormat(bagianNama, sizeof(bagianNama), true);
+  STORAGE.mkdir(bagianNama); // buat folder tanggal bila tidak ada
+  dateFormat(bagianNama, sizeof(bagianNama), false);
+  // buka berkas avi dengan nama sementara
+  aviBerkas = STORAGE.open(AVITEMP, FILE_WRITE);
+  rekamKeadaan.oTime = millis() - rekamKeadaan.oTime;
+  LOG_VRB("File opening time: %lums", rekamKeadaan.oTime);
 #if INCLUDE_AUDIO
   startAudioRecord();
 #endif
 #if INCLUDE_TELEM
-  haveSrt = startTelemetry();
+  punyaSrt = startTelemetry();
 #endif
-  // initialisation of counters
-  recordState.startTime = millis();
-  recordState.frameCnt = 0;
-  recordState.fTimeTot = 0;
-  recordState.wTimeTot = 0;
-  recordState.dTimeTot = 0;
-  recordState.vidSize = 0;
-  recordState.highPoint = AVI_HEADER_LEN; // allot space for AVI header
+  // inisialisasi dari penghitung
+  rekamKeadaan.waktuMulai = millis();
+  rekamKeadaan.jumlahBingkai = 0;
+  rekamKeadaan.fTimeTot = 0;
+  rekamKeadaan.wTimeTot = 0;
+  rekamKeadaan.dTimeTot = 0;
+  rekamKeadaan.vidSize = 0;
+  rekamKeadaan.highPoint = AVI_HEADER_LEN; // allot spasi untuk header AVI
   prepAviIndex();
 }
 
-static inline bool doMonitor(bool capturing) {
-  // monitor incoming frames for motion
+static inline bool doMonitor(bool merekam) {
+  // monitor bingkai masuk untuk gerak
   static uint16_t motionCnt = 0;
-  // ratio for monitoring stop during capture / movement prior to capture
-  uint16_t checkRate = (capturing) ? FPS * moveStopSecs : FPS / (moveStartChecks > 0 ? moveStartChecks : 1);
-  if (!checkRate) checkRate = 1;
-  if (++motionCnt / checkRate) motionCnt = 0; // time to check for motion
+  // rasio untuk pemantauan berhenti selama penangkapan / gerakan sebelum menangkap
+  uint16_t periksaLaju = (merekam) ? FPS * gerakBerhentiDetik : FPS / (gerakAwalPemeriksaan > 0 ? gerakAwalPemeriksaan : 1);
+  if (!periksaLaju) periksaLaju = 1;
+  if (++motionCnt / periksaLaju) motionCnt = 0; // waktu untuk memeriksa untuk gerak
   return !(bool)motionCnt;
 }
 
-static void timeLapse(camera_fb_t* fb, bool tlStop = false) {
-  // record a time lapse avi
-  // Note that if FPS changed during time lapse recording, the time lapse counters wont be modified
-  static int frameCntTL, requiredFrames, intervalCnt = 0;
-  static int intervalMark = tlSecsBetweenFrames * FPS;
-  static File tlFile;
+static void timeLapse(camera_fb_t* penampungBingkai, bool tlBerhenti = false) {
+  // record a time langse avi
+  // Perhatikan bahwa jika FPS berubah selama rekaman selang waktu, waktu counters tidak akan dimodifikasi
+  static int bingkaiHitungTL, requiredFrames, jedaHitung = 0;
+  static int jedaTanda = tlDetikAntaraBingkaiTotal * FPS;
+  static File tlBerkas;
   static char TLname[FILE_NAME_LEN];
-  if (tlStop) {
-    // force save of file on controlled shutdown
-    intervalCnt = 0;
-    requiredFrames = frameCntTL - 1;
+  if (tlBerhenti) {
+    // paksa simpan berkas saat kendali dimatikan
+    jedaHitung = 0;
+    requiredFrames = bingkaiHitungTL - 1;
   }
-  if (timeLapseOn) {
-    if (timeSynchronized) {
-      if (!frameCntTL) {
-        // initialise time lapse avi
-        int safeTlSecs = (tlSecsBetweenFrames > 0) ? tlSecsBetweenFrames : 1; // Guard against division by zero.
-        requiredFrames = tlDurationMins * 60 / safeTlSecs;
-        if (requiredFrames > maxFrames) {
-          LOG_WRN("Frames required for timelapse %u reduced to max frame limit %u", requiredFrames, maxFrames);
-          requiredFrames = maxFrames;
+  if (selangWaktuAktif) {
+    if (waktuSinkron) {
+      if (!bingkaiHitungTL) {
+        // Inisialisasi waktu langse avi
+        int amanModeTlDetik = (tlDetikAntaraBingkaiTotal > 0) ? tlDetikAntaraBingkaiTotal : 1; // Jaga jarak dari Division dengan nol.
+        requiredFrames = tlDurasiMenit * 60 / amanModeTlDetik;
+        if (requiredFrames > batasBingkai) {
+          LOG_WRN("Frames required for timelapse %u reduced to max frame limit %u", requiredFrames, batasBingkai);
+          requiredFrames = batasBingkai;
         }
-        dateFormat(partName, sizeof(partName), true);
-        STORAGE.mkdir(partName); // make date folder if not present
-        dateFormat(partName, sizeof(partName), false);
+        dateFormat(bagianNama, sizeof(bagianNama), true);
+        STORAGE.mkdir(bagianNama); // buat folder tanggal bila tidak ada
+        dateFormat(bagianNama, sizeof(bagianNama), false);
         int tlen = snprintf(TLname, FILE_NAME_LEN - 1, "%s_%s_%u_%u_T.%s",
-                            partName, frameData[fsizePtr].frameSizeStr, tlPlaybackFPS, tlDurationMins, AVI_EXT);
+                            bagianNama, dataBingkai[fsizePenunjuk].frameSizeStr, tlPemutaranFPS, tlDurasiMenit, AVI_EXT);
         if (tlen > FILE_NAME_LEN - 1) LOG_WRN("file name truncated");
         if (STORAGE.exists(TLTEMP)) STORAGE.remove(TLTEMP);
-        tlFile = STORAGE.open(TLTEMP, FILE_WRITE);
-        tlFile.write(aviHeader, AVI_HEADER_LEN); // space for header
+        tlBerkas = STORAGE.open(TLTEMP, FILE_WRITE);
+        tlBerkas.write(aviKepala, AVI_HEADER_LEN); // spasi untuk header
         prepAviIndex(true);
-        LOG_INF("Started time lapse file %s, duration %u mins, for %u frames",  TLname, tlDurationMins, requiredFrames);
-        frameCntTL++; // to stop re-entering
+        LOG_INF("Started time lapse file %s, duration %u mins, for %u frames",  TLname, tlDurasiMenit, requiredFrames);
+        bingkaiHitungTL++; // untuk berhenti masuk kembali
       }
-      // switch on light before capture frame if nightTime
+      // switch on light sebelum menangkap bingkai jika waktuMalam
 #if INCLUDE_PERIPH
-      if (nightTime && intervalCnt == intervalMark - (FPS / 2)) setLamp(lampLevel);
+      if (waktuMalam && jedaHitung == jedaTanda - (FPS / 2)) setLamp(tingkatLampu);
 #endif
-      if (intervalCnt > intervalMark) {
-        // save this frame to time lapse avi
+      if (jedaHitung > jedaTanda) {
+        // simpan bingkai ini ke waktu selang avi
 #if INCLUDE_PERIPH
-        if (!lampNight) setLamp(0);
+        if (!malamLampu) setLamp(0);
 #endif
-        uint8_t hdrBuff[CHUNK_HDR];
-        uint32_t jpegSize = buildAviChunkHeader(hdrBuff, fb->len);
-        tlFile.write(hdrBuff, CHUNK_HDR); // jpeg frame details
-        tlFile.write(fb->buf, jpegSize);
-        buildAviIdx(jpegSize, true, true); // save avi index for frame
-        frameCntTL++;
-        intervalCnt = 0;
-        intervalMark = tlSecsBetweenFrames * FPS;  // recalc in case FPS changed
+        uint8_t hdrTampungan[CHUNK_HDR];
+        uint32_t jpegSize = buildAviChunkHeader(hdrTampungan, penampungBingkai->len);
+        tlBerkas.write(hdrTampungan, CHUNK_HDR); // rincian bingkai jpeg
+        tlBerkas.write(penampungBingkai->buf, jpegSize);
+        buildAviIdx(jpegSize, true, true); // simpan indeks avi untuk bingkai
+        bingkaiHitungTL++;
+        jedaHitung = 0;
+        jedaTanda = tlDetikAntaraBingkaiTotal * FPS;  // rekalc dalam kasus FPS berubah
       }
-      intervalCnt++;
-      if (frameCntTL > requiredFrames) {
-        // finish timelapse recording
+      jedaHitung++;
+      if (bingkaiHitungTL > requiredFrames) {
+        // menyelesaikan rekaman waktu
         xSemaphoreTake(aviMutex, portMAX_DELAY);
-        buildAviHdr(tlPlaybackFPS, fsizePtr, --frameCntTL, true);
+        buildAviHdr(tlPemutaranFPS, fsizePenunjuk, --bingkaiHitungTL, true);
         xSemaphoreGive(aviMutex);
-        // add index
-        finalizeAviIndex(frameCntTL, true);
-        size_t idxLen = 0;
+        // tambah indeks
+        finalizeAviIndex(bingkaiHitungTL, true);
+        size_t indeksPanjang = 0;
         do {
-          idxLen = writeAviIndex(iSDbuffer, RAMSIZE, true);
-          tlFile.write(iSDbuffer, idxLen);
-        } while (idxLen > 0);
-        // add header
-        tlFile.seek(0, SeekSet); // start of file
-        tlFile.write(aviHeader, AVI_HEADER_LEN);
-        tlFile.close();
+          indeksPanjang = writeAviIndex(iSDbuffer, RAMSIZE, true);
+          tlBerkas.write(iSDbuffer, indeksPanjang);
+        } while (indeksPanjang > 0);
+        // tambah header
+        tlBerkas.seek(0, SeekSet); // awal berkas
+        tlBerkas.write(aviKepala, AVI_HEADER_LEN);
+        tlBerkas.close();
         STORAGE.rename(TLTEMP, TLname);
-        frameCntTL = intervalCnt = 0;
+        bingkaiHitungTL = jedaHitung = 0;
         LOG_INF("Finished time lapse: %s", TLname);
 #if INCLUDE_FTP_HFS
-        if (autoUpload) fsStartTransfer(TLname); // Transfer it to remote ftp server if requested
+        if (otomatisUnggah) fsStartTransfer(TLname); // Transfer ke server ftp jauh jika diminta
 #endif
       }
     }
-  } else frameCntTL = intervalCnt = 0;
+  } else bingkaiHitungTL = jedaHitung = 0;
 }
 
-void keepFrame(camera_fb_t* fb) {
-  // keep required frame for external server alert
-  if (fb->len < maxAlertBuffSize && alertBuffer != NULL) {
-    memcpy(alertBuffer, fb->buf, fb->len);
-    alertBufferSize = fb->len;
+void keepFrame(camera_fb_t* penampungBingkai) {
+  // menjaga bingkai yang diperlukan untuk peringatan server eksternal
+  if (penampungBingkai->len < maksimumPeringatanTampunganUkuranData && alertBuffer != NULL) {
+    memcpy(alertBuffer, penampungBingkai->buf, penampungBingkai->len);
+    peringatanPenyanggaUkuranData = penampungBingkai->len;
   }
 }
 
-static void saveFrame(camera_fb_t* fb) {
-  // save frame on SD card
-  uint32_t fTime = millis();
-  // add avi frame header using consolidated helper
-  size_t jpegSize = buildAviChunkHeader(iSDbuffer + recordState.highPoint, fb->len);
-  recordState.highPoint += CHUNK_HDR;
-  if (recordState.highPoint >= RAMSIZE) {
-    // marker overflows buffer
-    recordState.highPoint -= RAMSIZE;
-    aviFile.write(iSDbuffer, RAMSIZE);
-    // push overflow to buffer start
-    memcpy(iSDbuffer, iSDbuffer + RAMSIZE, recordState.highPoint);
+static void saveFrame(camera_fb_t* penampungBingkai) {
+  // simpan bingkai pada kartu SD
+  uint32_t fWaktu = millis();
+  // tambahkan header bingkai avi menggunakan pembantu yang dikonsolidasikan
+  size_t jpegSize = buildAviChunkHeader(iSDbuffer + rekamKeadaan.highPoint, penampungBingkai->len);
+  rekamKeadaan.highPoint += CHUNK_HDR;
+  if (rekamKeadaan.highPoint >= RAMSIZE) {
+    // penanda overflow buffer
+    rekamKeadaan.highPoint -= RAMSIZE;
+    aviBerkas.write(iSDbuffer, RAMSIZE);
+    // push overflow ke buffer start
+    memcpy(iSDbuffer, iSDbuffer + RAMSIZE, rekamKeadaan.highPoint);
   }
-  // add frame content
-  size_t jpegRemain = jpegSize;
-  uint32_t wTime = millis();
-  while (jpegRemain >= RAMSIZE - recordState.highPoint) {
-    // write to SD when RAMSIZE is filled in buffer
-    memcpy(iSDbuffer + recordState.highPoint, fb->buf + jpegSize - jpegRemain, RAMSIZE - recordState.highPoint);
-    aviFile.write(iSDbuffer, RAMSIZE);
-    jpegRemain -= RAMSIZE - recordState.highPoint;
-    recordState.highPoint = 0;
+  // tambah isi bingkai
+  size_t tersisaJpeg = jpegSize;
+  uint32_t wWaktu = millis();
+  while (tersisaJpeg >= RAMSIZE - rekamKeadaan.highPoint) {
+    // tulis ke SD ketika RAMSIZE diisi dalam buffer
+    memcpy(iSDbuffer + rekamKeadaan.highPoint, penampungBingkai->buf + jpegSize - tersisaJpeg, RAMSIZE - rekamKeadaan.highPoint);
+    aviBerkas.write(iSDbuffer, RAMSIZE);
+    tersisaJpeg -= RAMSIZE - rekamKeadaan.highPoint;
+    rekamKeadaan.highPoint = 0;
   }
-  wTime = millis() - wTime;
-  recordState.wTimeTot += wTime;
-  LOG_VRB("SD storage time %lu ms", wTime);
-  // whats left or small frame
-  memcpy(iSDbuffer + recordState.highPoint, fb->buf + jpegSize - jpegRemain, jpegRemain);
-  recordState.highPoint += jpegRemain;
+  wWaktu = millis() - wWaktu;
+  rekamKeadaan.wTimeTot += wWaktu;
+  LOG_VRB("SD storage time %lu ms", wWaktu);
+  // bingkai kiri atau kecil
+  memcpy(iSDbuffer + rekamKeadaan.highPoint, penampungBingkai->buf + jpegSize - tersisaJpeg, tersisaJpeg);
+  rekamKeadaan.highPoint += tersisaJpeg;
 
-  buildAviIdx(jpegSize); // save avi index for frame
-  recordState.vidSize += jpegSize + CHUNK_HDR;
-  recordState.frameCnt++;
-  fTime = millis() - fTime - wTime;
-  recordState.fTimeTot += fTime;
-  LOG_VRB("Frame processing time %lu ms", fTime);
+  buildAviIdx(jpegSize); // simpan indeks avi untuk bingkai
+  rekamKeadaan.vidSize += jpegSize + CHUNK_HDR;
+  rekamKeadaan.jumlahBingkai++;
+  fWaktu = millis() - fWaktu - wWaktu;
+  rekamKeadaan.fTimeTot += fWaktu;
+  LOG_VRB("Frame processing time %lu ms", fWaktu);
   LOG_VRB("============================");
 }
 
 static bool closeAvi() {
-  // closes the recorded file
-  uint32_t vidDuration = millis() - recordState.startTime;
-  if (vidDuration == 0) vidDuration = 1; // Guard against division by zero.
-  uint32_t vidDurationSecs = lround(vidDuration / 1000.0f);
+  // menutup berkas yang direkam
+  uint32_t gambarDurasi = millis() - rekamKeadaan.waktuMulai;
+  if (gambarDurasi == 0) gambarDurasi = 1; // Jaga jarak dari Division dengan nol.
+  uint32_t gambarDurasiDetik = lround(gambarDurasi / 1000.0f);
   logLine();
-  LOG_VRB("Capture time %lu, min seconds: %u ", vidDurationSecs, minSeconds);
+  LOG_VRB("Capture time %lu, min seconds: %u ", gambarDurasiDetik, jumlahDetikMinimum);
 
-  recordState.cTime = millis();
-  // write remaining frame content to SD
-  aviFile.write(iSDbuffer, recordState.highPoint);
-  size_t readLen = 0; // local variable shadows global, which is correct
-  bool haveWav = false;
+  rekamKeadaan.cTime = millis();
+  // menulis sisa bingkai isi ke SD
+  aviBerkas.write(iSDbuffer, rekamKeadaan.highPoint);
+  size_t readLen = 0; // variabel lokal bayangan global, yang benar
+  bool punyaWav = false;
 #if INCLUDE_AUDIO
-  // add wav file if exists
+  // tambahkan berkas wav jika ada
   finishAudioRecord(true);
-  haveWav = haveWavFile();
-  if (haveWav) {
+  punyaWav = haveWavFile();
+  if (punyaWav) {
     do {
       readLen = writeWavFile(iSDbuffer, RAMSIZE);
-      aviFile.write(iSDbuffer, readLen);
+      aviBerkas.write(iSDbuffer, readLen);
     } while (readLen > 0);
   }
 #endif
-  // save avi index
-  finalizeAviIndex(recordState.frameCnt);
+  // simpan indeks avi
+  finalizeAviIndex(rekamKeadaan.jumlahBingkai);
   do {
     readLen = writeAviIndex(iSDbuffer, RAMSIZE);
-    if (readLen) aviFile.write(iSDbuffer, readLen);
+    if (readLen) aviBerkas.write(iSDbuffer, readLen);
   } while (readLen > 0);
-  // save avi header at start of file
-  float actualFPS = (1000.0f * (float)recordState.frameCnt) / ((float)vidDuration);
+  // simpan header avi di awal dari berkas
+  float actualFPS = (1000.0f * (float)rekamKeadaan.jumlahBingkai) / ((float)gambarDurasi);
   uint8_t actualFPSint = (uint8_t)(lround(actualFPS));
   xSemaphoreTake(aviMutex, portMAX_DELAY);
-  buildAviHdr(actualFPSint, fsizePtr, recordState.frameCnt);
+  buildAviHdr(actualFPSint, fsizePenunjuk, rekamKeadaan.jumlahBingkai);
   xSemaphoreGive(aviMutex);
-  aviFile.seek(0, SeekSet); // start of file
-  aviFile.write(aviHeader, AVI_HEADER_LEN);
-  aviFile.close();
-  LOG_VRB("Final SD storage time %lu ms", millis() - recordState.cTime);
+  aviBerkas.seek(0, SeekSet); // awal berkas
+  aviBerkas.write(aviKepala, AVI_HEADER_LEN);
+  aviBerkas.close();
+  LOG_VRB("Final SD storage time %lu ms", millis() - rekamKeadaan.cTime);
   uint32_t hTime = millis();
 #if INCLUDE_MQTT
-  if (mqtt_active) {
-    snprintf(jsonBuff, JSON_BUFF_LEN, "{\"RECORD\":\"OFF\", \"TIME\":\"%s\"}", esp_log_system_timestamp());
-    mqttPublish(jsonBuff);
+  if (mqtt_Aktif) {
+    snprintf(tampunganJson, JSON_BUFF_LEN, "{\"RECORD\":\"OFF\", \"TIME\":\"%s\"}", esp_log_system_timestamp());
+    mqttPublish(tampunganJson);
     mqttPublishPath("record", "off");
   }
 #endif
-  if (vidDurationSecs >= minSeconds) {
-    // name file to include actual dateTime, FPS, duration, and frame count
-    int alen = snprintf(aviFileName, FILE_NAME_LEN - 1, "%s_%s_%u_%lu%s%s%s.%s",
-                        partName, frameData[fsizePtr].frameSizeStr, actualFPSint, vidDurationSecs,
-                        haveWav ? "_S" : "", haveSrt ? "_M" : "", dashCamOn ? "_C" : "", AVI_EXT);
+  if (gambarDurasiDetik >= jumlahDetikMinimum) {
+    // berkas nama untuk menyertakan jumlah tanggal Waktu, FPS, durasi, dan bingkai yang sebenarnya
+    int alen = snprintf(aviBerkasNama, FILE_NAME_LEN - 1, "%s_%s_%u_%lu%s%s%s.%s",
+                        bagianNama, dataBingkai[fsizePenunjuk].frameSizeStr, actualFPSint, gambarDurasiDetik,
+                        punyaWav ? "_S" : "", punyaSrt ? "_M" : "", dasborKameraAktif ? "_C" : "", AVI_EXT);
     if (alen > FILE_NAME_LEN - 1) LOG_WRN("file name truncated");
-    STORAGE.rename(AVITEMP, aviFileName);
+    STORAGE.rename(AVITEMP, aviBerkasNama);
     LOG_VRB("AVI close time %lu ms", millis() - hTime);
-    recordState.cTime = millis() - recordState.cTime;
+    rekamKeadaan.cTime = millis() - rekamKeadaan.cTime;
 #if INCLUDE_TELEM
-    stopTelemetry(aviFileName);
+    stopTelemetry(aviBerkasNama);
 #endif
-    if (dashCamOn) forceRecord = true; // restart continuous recording
+    if (dasborKameraAktif) paksaRekam = true; // memulai lagi rekaman yang berkelanjutan
     else {
-      // AVI stats
+      // Stat AVI
       LOG_INF("******** AVI recording stats ********");
-      LOG_ALT("Recorded %s", aviFileName);
-      LOG_INF("AVI duration: %lu secs", vidDurationSecs);
-      LOG_INF("Number of frames: %u", recordState.frameCnt);
-      vTaskDelay(pdMS_TO_TICKS(10)); // allow lower priority logging task to catch up
+      LOG_ALT("Recorded %s", aviBerkasNama);
+      LOG_INF("AVI duration: %lu secs", gambarDurasiDetik);
+      LOG_INF("Number of frames: %u", rekamKeadaan.jumlahBingkai);
+      vTaskDelay(pdMS_TO_TICKS(10)); // ijinkan prioritas penebangan bawah tugas untuk mengejar ketinggalan
       LOG_INF("Required FPS: %u", FPS);
       LOG_INF("Actual FPS: %0.1f", actualFPS);
-      LOG_INF("File size: %s", fmtSize(recordState.vidSize));
+      LOG_INF("File size: %s", fmtSize(rekamKeadaan.vidSize));
       vTaskDelay(pdMS_TO_TICKS(10));
-      if (recordState.frameCnt > 0) {
-        LOG_INF("Average frame length: %lu bytes", recordState.vidSize / recordState.frameCnt);
-        LOG_INF("Average frame monitoring time: %lu ms", recordState.dTimeTot / recordState.frameCnt);
-        LOG_INF("Average frame buffering time: %lu ms", recordState.fTimeTot / recordState.frameCnt);
-        LOG_INF("Average frame storage time: %lu ms", recordState.wTimeTot / recordState.frameCnt);
+      if (rekamKeadaan.jumlahBingkai > 0) {
+        LOG_INF("Average frame length: %lu bytes", rekamKeadaan.vidSize / rekamKeadaan.jumlahBingkai);
+        LOG_INF("Average frame monitoring time: %lu ms", rekamKeadaan.dTimeTot / rekamKeadaan.jumlahBingkai);
+        LOG_INF("Average frame buffering time: %lu ms", rekamKeadaan.fTimeTot / rekamKeadaan.jumlahBingkai);
+        LOG_INF("Average frame storage time: %lu ms", rekamKeadaan.wTimeTot / rekamKeadaan.jumlahBingkai);
         vTaskDelay(pdMS_TO_TICKS(10));
       }
-      if (recordState.wTimeTot > 0) {
-        LOG_INF("Average SD write speed: %lu kB/s", ((recordState.vidSize / recordState.wTimeTot) * 1000) / 1024);
+      if (rekamKeadaan.wTimeTot > 0) {
+        LOG_INF("Average SD write speed: %lu kB/s", ((rekamKeadaan.vidSize / rekamKeadaan.wTimeTot) * 1000) / 1024);
       } else {
         LOG_INF("Average SD write speed: 0 kB/s");
       }
-      LOG_INF("File open / completion times: %lu ms / %lu ms", recordState.oTime, recordState.cTime);
-      uint32_t totalBusyTime = recordState.wTimeTot + recordState.fTimeTot + recordState.dTimeTot + recordState.oTime + recordState.cTime;
-      if (vidDuration > 0) {
-        LOG_INF("Busy: %lu%%", std::min(100 * totalBusyTime / vidDuration, (uint32_t)100));
+      LOG_INF("File open / completion times: %lu ms / %lu ms", rekamKeadaan.oTime, rekamKeadaan.cTime);
+      uint32_t totalSibukWaktu = rekamKeadaan.wTimeTot + rekamKeadaan.fTimeTot + rekamKeadaan.dTimeTot + rekamKeadaan.oTime + rekamKeadaan.cTime;
+      if (gambarDurasi > 0) {
+        LOG_INF("Busy: %lu%%", std::min(100 * totalSibukWaktu / gambarDurasi, (uint32_t)100));
       } else {
         LOG_INF("Busy: 0%%");
       }
       checkMemory();
       LOG_INF("*************************************");
-      // send out notification of motion if requested
+      // kirim pemberitahuan gerak jika diminta
 #if INCLUDE_SMTP
-      if (smtpUse) {
-        // send email with movement image
-        char subjectMsg[100];
-        snprintf(subjectMsg, sizeof(subjectMsg) - 1, "from %s, in file %s", hostName, aviFileName);
-        emailAlert("Motion Alert", subjectMsg);
+      if (smtpGunakan) {
+        // kirim email dengan gambar pergerakan
+        char subjekPesan[100];
+        snprintf(subjekPesan, sizeof(subjekPesan) - 1, "from %s, in file %s", namaHost, aviBerkasNama);
+        emailAlert("Motion Alert", subjekPesan);
       } 
 #endif
 #if INCLUDE_TGRAM
-      tgramAlert(aviFileName, "");
+      tgramAlert(aviBerkasNama, "");
 #endif
 #if INCLUDE_FTP_HFS
-      if (autoUpload) {
-        if (deleteAfter) {
-          // issue #380 - in case other files failed to transfer, do whole parent folder
-          dateFormat(partName, sizeof(partName), true);
-          fsStartTransfer(partName);
-        } else fsStartTransfer(aviFileName); // transfer this file to remote ftp server
+      if (otomatisUnggah) {
+        if (hapusSetelah) {
+          // isu #380 - dalam kasus berkas lain gagal untuk mentransfer, melakukan seluruh induk folder
+          dateFormat(bagianNama, sizeof(bagianNama), true);
+          fsStartTransfer(bagianNama);
+        } else fsStartTransfer(aviBerkasNama); // transfer file ini ke server ftp jauh
       }
 #endif
     }
-    if (!checkFreeStorage()) doRecording = forceRecord = false;
+    if (!checkFreeStorage()) jalankanPerekaman = paksaRekam = false;
   } else {
-    // delete too small files if exist
+    // hapus berkas terlalu kecil jika ada
     STORAGE.remove(AVITEMP);
-    LOG_INF("Insufficient capture duration: %lu secs", vidDurationSecs);
+    LOG_INF("Insufficient capture duration: %lu secs", gambarDurasiDetik);
   }
   vTaskDelay(pdMS_TO_TICKS(50));
-  LOG_CMD("#ER"); // notify browser of recording end
-  return (vidDurationSecs >= minSeconds) ? true : false;
+  LOG_CMD("#ER"); // beritahu peramban akhir rekaman
+  return (gambarDurasiDetik >= jumlahDetikMinimum) ? true : false;
 }
 
 static bool processFrame() {
-  bool res = true;
-  uint32_t dTime = millis();
+  bool hasilOperasi = true;
+  uint32_t dWaktu = millis();
 
-  // Use time-based recovery to prevent Task Watchdog Timer (TWDT) resets.
-  constexpr uint32_t RECOVERY_INTERVAL_MS = 2000; // Wait 2000 milliseconds between recovery attempts.
-  constexpr uint32_t MAX_RECOVERY_ATTEMPTS = 10;  // Stop recovery after 10 consecutive attempts.
+  // Gunakan waktu pemulihan berbasis untuk mencegah Pengatur Waktu Task Watchdog (TWDT) mereset ulang.
+  constexpr uint32_t RECOVERY_INTERVAL_MS = 2000; // Tunggu 2000 milidetik antara upaya pemulihan.
+  constexpr uint32_t MAX_RECOVERY_ATTEMPTS = 10;  // Hentikan pemulihan setelah 10 kali percobaan berturut-turut.
 
-  // Configurable rate limiting parameters for stall warnings.
-  // Adjust STALL_LOG_INTERVAL_MS to change the minimum time between warnings.
+  // Tingkat yang dapat ditaklukan membatasi parameter untuk peringatan uluran.
+  // Atur STALL_LOG_INTERVAL_MS untuk mengubah waktu minimum antara peringatan.
   constexpr uint32_t STALL_LOG_INTERVAL_MS = 5000; 
 
-  camera_fb_t* fb = esp_camera_fb_get();
-  if (fb == NULL) {
-    uint32_t currentTime = millis();
+  camera_fb_t* penampungBingkai = esp_camera_fb_get();
+  if (penampungBingkai == NULL) {
+    uint32_t waktuSaatIni = millis();
 
-    // Limit recovery attempts to a specific time interval to prevent processor starvation.
-    if (currentTime - motionState.lastRecoveryTime >= RECOVERY_INTERVAL_MS) {
-      motionState.lastRecoveryTime = currentTime;
+    // Batasi upaya pemulihan pada jeda waktu tertentu untuk mencegah kelaparan prosesor.
+    if (waktuSaatIni - motionState.lastRecoveryTime >= RECOVERY_INTERVAL_MS) {
+      motionState.lastRecoveryTime = waktuSaatIni;
       motionState.recoveryAttempts++;
 
       if (motionState.recoveryAttempts <= MAX_RECOVERY_ATTEMPTS) {
@@ -590,141 +589,141 @@ static bool processFrame() {
         if (s != NULL && s->reset != NULL) {
           s->reset(s);
           
-          char fsizePtrStr[8] = {0}; // Increased buffer size and zero-initialized to prevent overflow.
-          if (retrieveConfigVal("framesize", fsizePtrStr)) {
-            int parsed_framesize = 0;
-            const auto result = std::from_chars(fsizePtrStr, fsizePtrStr + sizeof(fsizePtrStr), parsed_framesize);
-            if (result.ec == std::errc{} && parsed_framesize >= 0 && parsed_framesize <= 11) {
-              s->set_framesize(s, static_cast<framesize_t>(parsed_framesize)); // Used static_cast for type safety.
+          char fsizePenunjukTeks[8] = {0}; // Meningkatkan ukuran penyangga dan nisialisasi nol untuk mencegah overflow.
+          if (retrieveConfigVal("framesize", fsizePenunjukTeks)) {
+            int terurai_Framesize = 0;
+            const auto hasilAkhir = std::from_chars(fsizePenunjukTeks, fsizePenunjukTeks + sizeof(fsizePenunjukTeks), terurai_Framesize);
+            if (hasilAkhir.ec == std::errc{} && terurai_Framesize >= 0 && terurai_Framesize <= 11) {
+              s->set_framesize(s, static_cast<framesize_t>(terurai_Framesize)); // Digunakan static_cast untuk type keselamatan.
             } else {
-              s->set_framesize(s, FRAMESIZE_VGA); // Added explicit fallback on parse failure or out-of-bounds value.
+              s->set_framesize(s, FRAMESIZE_VGA); // Menambahkan eksplisit mundur pada parse kegagalan atau nilai diluar batas.
             }
           } else {
             s->set_framesize(s, FRAMESIZE_VGA);
           }
         }
       } else {
-        // Display an error log after maximum consecutive attempts.
+        // Tampilkan log galat setelah percobaan maksimum berturut-turut.
         LOG_ERR("Camera fb_get failed %u times. Recovery limit reached. System requires hard reset.", 
                 (unsigned int)motionState.recoveryAttempts);
       }
     }
 
-    // Yield to the FreeRTOS Idle task to prevent TWDT reset during rapid NULL returns.
+    // Menyerah pada tugas Idle FreeRTOS untuk mencegah TWDT mereset selama kembali NULL cepat.
     vTaskDelay(pdMS_TO_TICKS(10));
     return false;
   }
   
-  // Reset recovery counters when a valid frame is received.
+  // Reset penghitung pemulihan ketika bingkai yang valid diterima.
   motionState.recoveryAttempts = 0;
   motionState.lastRecoveryTime = 0;
 
-  if (fb->len == 0 || fb->len > maxFrameBuffSize) { // Replaced implicit boolean conversion with explicit zero check.
-    LOG_WRN("Invalid camera frame length: %u (max: %u)", (unsigned int)fb->len, (unsigned int)maxFrameBuffSize);
-    esp_camera_fb_return(fb);
+  if (penampungBingkai->len == 0 || penampungBingkai->len > maksimumBingkaiTampunganUkuranData) { // Digantikan konversi boolean implisit dengan pemeriksaan nol eksplisit.
+    LOG_WRN("Invalid camera frame length: %u (max: %u)", (unsigned int)penampungBingkai->len, (unsigned int)maksimumBingkaiTampunganUkuranData);
+    esp_camera_fb_return(penampungBingkai);
     return false;
   }
 
-  const bool frameRetained = retainCapturedFrame(fb);
-  if (!frameRetained && millis() - motionState.lastFrameRefWarning >= 5000) {
+  const bool dipertahankanBingkai = retainCapturedFrame(penampungBingkai);
+  if (!dipertahankanBingkai && millis() - motionState.lastFrameRefWarning >= 5000) {
     motionState.lastFrameRefWarning = millis();
     LOG_WRN("No shared-frame reference available; skipping live stream publication");
   }
   
-  timeLapse(fb);
+  timeLapse(penampungBingkai);
 
-  for (int i = 0; i < vidStreams; i++) {
-    if (i == 0 && dbgMotion) {
-      // The motion debug stream uses motionJpeg rather than the camera JPEG.
-      if (frameSemaphore[i] != NULL && xSemaphoreGive(frameSemaphore[i]) != pdPASS) {
-        uint32_t currentTime = millis();
-        if ((currentTime - motionState.lastStallLogTime >= STALL_LOG_INTERVAL_MS) || (motionState.lastStalledStream != i)) {
-          motionState.lastStallLogTime = currentTime;
+  for (int i = 0; i < gambarAliran; i++) {
+    if (i == 0 && debugGerakan) {
+      // Arus debug gerak menggunakan jpegGerakan daripada kamera JPEG.
+      if (semaforBingkai[i] != NULL && xSemaphoreGive(semaforBingkai[i]) != pdPASS) {
+        uint32_t waktuSaatIni = millis();
+        if ((waktuSaatIni - motionState.lastStallLogTime >= STALL_LOG_INTERVAL_MS) || (motionState.lastStalledStream != i)) {
+          motionState.lastStallLogTime = waktuSaatIni;
           motionState.lastStalledStream = i;
           LOG_VRB("Stream %d consumer stalled (semaphore full)", i);
         }
       }
-    } else if (frameRetained) publishStreamFrame(i, fb);
+    } else if (dipertahankanBingkai) publishStreamFrame(i, penampungBingkai);
   }
   
-  if (doKeepFrame) {
-    keepFrame(fb);
-    doKeepFrame = false;
-    if (frameReadySemaphore != NULL) {
-      xSemaphoreGive(frameReadySemaphore); // Notify waiting task
+  if (jalankanSimpanBingkai) {
+    keepFrame(penampungBingkai);
+    jalankanSimpanBingkai = false;
+    if (bingkaiSiapSemafor != NULL) {
+      xSemaphoreGive(bingkaiSiapSemafor); // Beritahu tugas tunggu
     }
   }
 
-  // Determine if it is time to check for motion change.
-  uint8_t reasonMask = 0; // Bitmask to capture multiple trigger sources.
-  bool prevMotion = motionState.haveMotion;
+  // Tentukan jika sudah waktunya untuk memeriksa perubahan gerak.
+  uint8_t alasanTopeng = 0; // Bitmask untuk menangkap beberapa sumber pemicu.
+  bool gerakanSebelumnya = motionState.haveMotion;
   
-  // Determine if it is time to check for motion change.
-  bool shouldMonitor = doRecording ? isCapturing.load(std::memory_order_relaxed) : !dbgMotion;
+  // Tentukan jika sudah waktunya untuk memeriksa perubahan gerak.
+  bool shouldPemantau = jalankanPerekaman ? sedangMerekam.load(std::memory_order_relaxed) : !debugGerakan;
   
-  if (doMonitor(shouldMonitor)) {
-    if (useMotion && checkMotion(fb, isCapturing.load(std::memory_order_relaxed))) {
-      reasonMask |= 1; // Use bitwise OR to accumulate camera motion trigger.
+  if (doMonitor(shouldPemantau)) {
+    if (gunakanDeteksiGerak && checkMotion(penampungBingkai, sedangMerekam.load(std::memory_order_relaxed))) {
+      alasanTopeng |= 1; // Gunakan bitwise OR untuk mengumpulkan pemicu gerakan kamera.
     }
-    if (!useMotion) {
-      checkMotion(fb, false, true); // Calculate light level only.
+    if (!gunakanDeteksiGerak) {
+      checkMotion(penampungBingkai, false, true); // Hitung tingkat cahaya saja.
     }
 #if INCLUDE_PERIPH
-    if (pirUse && getPIRval()) {
-      reasonMask |= 2; // Use bitwise OR to accumulate PIR motion trigger.
+    if (pirGunakan && getPIRval()) {
+      alasanTopeng |= 2; // Gunakan bitwise OR untuk mengumpulkan pemicu PIR gerak.
     }
 #endif
 #if INCLUDE_I2C && USE_MPU
-    if (accelUse && checkAccelMove()) {
-      reasonMask |= 4; // Use bitwise OR to accumulate accelerometer motion trigger.
+    if (akselerometerGunakan && checkAccelMove()) {
+      alasanTopeng |= 4; // Gunakan bitwise OR untuk mengumpulkan pemicu gerak accelerometer.
     }
 #endif
-    motionState.haveMotion = (reasonMask != 0); // Simplified boolean assignment using explicit non-zero comparison.
+    motionState.haveMotion = (alasanTopeng != 0); // Penugasan boolean disederhanakan menggunakan perbandingan eksplisit bukan nol.
   }
 
-  // Process motion status.
-  if (motionState.haveMotion && !prevMotion) {
-    // Start of movement detection.
+  // Status gerak proses.
+  if (motionState.haveMotion && !gerakanSebelumnya) {
+    // Mulai deteksi gerakan.
 #if INCLUDE_PERIPH
-    buzzerAlert(true); // Sound buzzer if enabled.
-    if (lampAuto && nightTime) {
-      setLamp(lampLevel);  // Turn on lamp if requested.
+    buzzerAlert(true); // Suara bel jika diaktifkan.
+    if (otomatisLampu && waktuMalam) {
+      setLamp(tingkatLampu);  // Nyalakan lampu jika diminta.
     }
 #endif
   }
   
   if (!motionState.haveMotion) {
 #if INCLUDE_PERIPH
-    if (lampAuto) {
-      setLamp(0); // Turn off lamp.
+    if (otomatisLampu) {
+      setLamp(0); // Matikan lampu.
     }
-    buzzerAlert(false); // Turn off buzzer if still on.
+    buzzerAlert(false); // Matikan bel jika masih menyala.
 #endif
   }
 
-  // Recording status.
-  bool prevCapture = isCapturing.load(std::memory_order_relaxed);
-  bool isCapturingNow = motionState.haveMotion || forceRecord;
-  isCapturing.store(isCapturingNow, std::memory_order_relaxed);
+  // Status perekaman.
+  bool tangkapSebelumnya = sedangMerekam.load(std::memory_order_relaxed);
+  bool apakahMerekamSekarang = motionState.haveMotion || paksaRekam;
+  sedangMerekam.store(apakahMerekamSekarang, std::memory_order_relaxed);
   
-  if (isCapturingNow && !prevCapture) {
-    // New movement has occurred or record button pressed, start recording.
-    stopPlaying("New recording started"); // Terminate any playback.
-    stopPlayback.store(true, std::memory_order_relaxed); // Stop any subsequent playback.
+  if (apakahMerekamSekarang && !tangkapSebelumnya) {
+    // Gerakan baru telah terjadi atau tombol rekaman ditekan, mulai merekam.
+    stopPlaying("New recording started"); // Hentikan semua pemutaran.
+    stopPlayback.store(true, std::memory_order_relaxed); // Hentikan permainan selanjutnya.
     
-    if (!dashCamOn) {
-      // Updated logging to evaluate bitmask flags and display all active trigger sources.
+    if (!dasborKameraAktif) {
+      // Pencatatan yang diperbarui untuk mengevaluasi flag bitmask dan menampilkan semua sumber pemicu aktif.
       LOG_ALT("Capture started by %s%s%s%s", 
-              (reasonMask == 0) ? "Button " : "", 
-              (reasonMask & 1) ? "Camera " : "", 
-              (reasonMask & 2) ? "PIR " : "", 
-              (reasonMask & 4) ? "Accelerometer " : "");
+              (alasanTopeng == 0) ? "Button " : "", 
+              (alasanTopeng & 1) ? "Camera " : "", 
+              (alasanTopeng & 2) ? "PIR " : "", 
+              (alasanTopeng & 4) ? "Accelerometer " : "");
     }
     
 #if INCLUDE_MQTT
-    if (mqtt_active) {
-      snprintf(jsonBuff, JSON_BUFF_LEN, "{\"RECORD\":\"ON\", \"TIME\":\"%s\"}", esp_log_system_timestamp());
-      mqttPublish(jsonBuff);
+    if (mqtt_Aktif) {
+      snprintf(tampunganJson, JSON_BUFF_LEN, "{\"RECORD\":\"ON\", \"TIME\":\"%s\"}", esp_log_system_timestamp());
+      mqttPublish(tampunganJson);
       mqttPublishPath("record", "on");
     }
 #endif
@@ -732,233 +731,233 @@ static bool processFrame() {
     openAvi();
   }
 
-  if (isCapturingNow) {
-    // Capture is ongoing.
-    if (!dashCamOn) showProgress();
-    if (recordState.frameCnt < frameLimit) {
-      recordState.dTimeTot += (millis() - dTime);
-      saveFrame(fb);
-      if (recordState.frameCnt >= frameLimit) {
-        // Stop saving frames for this AVI as limit reached.
-        isCapturing.store(false, std::memory_order_relaxed);
-        isCapturingNow = false;
-        if (!dashCamOn) {
+  if (apakahMerekamSekarang) {
+    // Penangkapan sedang berlangsung.
+    if (!dasborKameraAktif) showProgress();
+    if (rekamKeadaan.jumlahBingkai < limitBingkai) {
+      rekamKeadaan.dTimeTot += (millis() - dWaktu);
+      saveFrame(penampungBingkai);
+      if (rekamKeadaan.jumlahBingkai >= limitBingkai) {
+        // Berhenti menyimpan bingkai untuk AVI ini saat batas tercapai.
+        sedangMerekam.store(false, std::memory_order_relaxed);
+        apakahMerekamSekarang = false;
+        if (!dasborKameraAktif) {
           logLine();
-          LOG_WRN("Auto closed recording after %u frames", (unsigned int)frameLimit);
+          LOG_WRN("Auto closed recording after %u frames", (unsigned int)limitBingkai);
         }
       }
     }
 #if INCLUDE_PERIPH
-    if (buzzerUse && FPS > 0 && recordState.frameCnt >= (static_cast<uint32_t>(buzzerDuration) * static_cast<uint32_t>(FPS))) {
-      buzzerAlert(false); // Turn off after given period.
+    if (gunakanBuzzer && FPS > 0 && rekamKeadaan.jumlahBingkai >= (static_cast<uint32_t>(durasiBuzzer) * static_cast<uint32_t>(FPS))) {
+      buzzerAlert(false); // Matikan setelah periode yang diberikan.
     }
 #endif
   }
 
-  if (frameRetained) releaseCapturedFrame(fb);
-  else esp_camera_fb_return(fb);
+  if (dipertahankanBingkai) releaseCapturedFrame(penampungBingkai);
+  else esp_camera_fb_return(penampungBingkai);
   
-  if (!isCapturingNow && prevCapture) {
-    // Finish recording (normal or forced).
+  if (!apakahMerekamSekarang && tangkapSebelumnya) {
+    // Selesai merekam (normal atau paksa).
     closeAvi();
     wsAsyncSendJson("ustatus", "\"showRecord\":0");
-    stopPlayback.store(false, std::memory_order_relaxed); // Allow for playbacks.
+    stopPlayback.store(false, std::memory_order_relaxed); // Boleh diputar ulang.
   }
-  return res;
+  return hasilOperasi;
 }
 
 static void captureTask(void* parameter) {
-  // runs at period interval, but catches up if interval exceeded
+  // berjalan pada periode jeda, tetapi menangkap jika jeda melebihi
   TickType_t lastWake = xTaskGetTickCount(); 
   while (true) {
-    if (!isPlaying.load(std::memory_order_relaxed)) processFrame();
+    if (!apakahMemutar.load(std::memory_order_relaxed)) processFrame();
     const TickType_t period = pdMS_TO_TICKS(FPSinterval);
     vTaskDelayUntil(&lastWake, period);
   }
   vTaskDelete(NULL);
 }
 
-uint8_t setFPS(uint8_t val) {
-  // change or retrieve FPS value
-  if (val) {
-    FPS = val;
+uint8_t setFPS(uint8_t nilaiSingkat) {
+  // ubah atau ambil nilai FPS
+  if (nilaiSingkat) {
+    FPS = nilaiSingkat;
     FPSinterval = 1000 / FPS;
   }
   return FPS;
 }
 
-uint8_t setFPSlookup(uint8_t val) {
-  // set FPS from framesize lookup
-  fsizePtr = val;
-  return setFPS(frameData[fsizePtr].defaultFPS);
+uint8_t setFPSlookup(uint8_t nilaiSingkat) {
+  // Ambil FPS dari tabel ukuran bingkai
+  fsizePenunjuk = nilaiSingkat;
+  return setFPS(dataBingkai[fsizePenunjuk].defaultFPS);
 }
 
 /********************** plackback AVI as MJPEG ***********************/
 
-static fnameStruct extractMeta(const char* fname) {
-  // extract FPS, duration, and frame count from avi filename
-  fnameStruct fnameMeta = {0, 0, 0};
-  char fnameStr[FILE_NAME_LEN];
-  strlcpy(fnameStr, fname, sizeof(fnameStr)); // Replaced unsafe strcpy with bounded strlcpy.
-  // replace all '_' with space for sscanf
-  replaceChar(fnameStr, '_', ' ');
-  int items = sscanf(fnameStr, "%*s %*s %*s %hhu %lu", &fnameMeta.recFPS, &fnameMeta.recDuration);
-  if (items != 2) LOG_ERR("failed to parse %s, items %u", fname, items);
-  return fnameMeta;
+static fnameStruct extractMeta(const char* namaFile) {
+  // ekstrak FPS, durasi, dan jumlah bingkai dari nama berkas avi
+  fnameStruct namaFileMeta = {0, 0, 0};
+  char namaFileTeks[FILE_NAME_LEN];
+  strlcpy(namaFileTeks, namaFile, sizeof(namaFileTeks)); // Digantikan dengan strcpy tidak aman dengan strillpy terikat.
+  // ganti semua '_' dengan ruang untuk sscanf
+  replaceChar(namaFileTeks, '_', ' ');
+  int daftar = sscanf(namaFileTeks, "%*s %*s %*s %hhu %lu", &namaFileMeta.recFPS, &namaFileMeta.recDuration);
+  if (daftar != 2) LOG_ERR("failed to parse %s, items %u", namaFile, daftar);
+  return namaFileMeta;
 }
 
-static void playbackFPS(const char* fname) {
-  // extract meta data from filename to commence playback
-  fnameStruct fnameMeta = extractMeta(fname);
-  playbackState.recFPS = fnameMeta.recFPS;
-  if (playbackState.recFPS < 1) playbackState.recFPS = 1;
-  playbackState.recDuration = fnameMeta.recDuration;
-  playbackState.recFPSinterval = 1000 / playbackState.recFPS;
+static void playbackFPS(const char* namaFile) {
+  // ekstrak data meta dari nama berkas untuk memulai pemutaran
+  fnameStruct namaFileMeta = extractMeta(namaFile);
+  pemutaranKeadaan.recFPS = namaFileMeta.recFPS;
+  if (pemutaranKeadaan.recFPS < 1) pemutaranKeadaan.recFPS = 1;
+  pemutaranKeadaan.recDuration = namaFileMeta.recDuration;
+  pemutaranKeadaan.recFPSinterval = 1000 / pemutaranKeadaan.recFPS;
 }
 
 static void readSD() {
-  // read next cluster from SD for playback
-  uint32_t rTime = millis();
-  // read to interim dram before copying to psram
-  playbackState.readLen = 0;
+  // baca cluster selanjutnya dari SD untuk diputar
+  uint32_t rWaktu = millis();
+  // baca ke dram sementara sebelum menyalin ke psram
+  pemutaranKeadaan.readLen = 0;
   if (!stopPlayback.load(std::memory_order_relaxed)) {
-    playbackState.readLen = playbackFile.read(iSDbuffer + RAMSIZE + CHUNK_HDR, RAMSIZE);
-    LOG_VRB("SD read time %lu ms", millis() - rTime);
+    pemutaranKeadaan.readLen = pemutaranBerkas.read(iSDbuffer + RAMSIZE + CHUNK_HDR, RAMSIZE);
+    LOG_VRB("SD read time %lu ms", millis() - rWaktu);
   }
-  playbackState.wTimeTot += millis() - rTime;
-  xSemaphoreGive(readSemaphore); // signal that ready
+  pemutaranKeadaan.wTimeTot += millis() - rWaktu;
+  xSemaphoreGive(bacaSemafor); // sinyal yang siap
 }
 
 
-void openSDfile(const char* streamFile) {
-  // open selected file on SD for streaming
+void openSDfile(const char* berkasSiaran) {
+  // membuka berkas yang dipilih pada SD untuk streaming
   if (stopPlayback.load(std::memory_order_relaxed)) LOG_WRN("Playback refused - capture in progress");
   else {
     stopPlaying("Already playing");
-    strlcpy(aviFileName, streamFile, sizeof(aviFileName)); // Replaced unsafe strcpy with bounded strlcpy.
-    LOG_INF("Playing %s", aviFileName);
-    playbackFile = STORAGE.open(aviFileName, FILE_READ);
-    playbackFile.seek(AVI_HEADER_LEN, SeekSet); // skip over header
-    playbackFPS(aviFileName);
-    isPlaying.store(true, std::memory_order_relaxed); // playback status
-    doPlayback = true; // control playback
-    readSD(); // prime playback task
+    strlcpy(aviBerkasNama, berkasSiaran, sizeof(aviBerkasNama)); // Digantikan dengan strcpy tidak aman dengan strillpy terikat.
+    LOG_INF("Playing %s", aviBerkasNama);
+    pemutaranBerkas = STORAGE.open(aviBerkasNama, FILE_READ);
+    pemutaranBerkas.seek(AVI_HEADER_LEN, SeekSet); // lewati tajuk
+    playbackFPS(aviBerkasNama);
+    apakahMemutar.store(true, std::memory_order_relaxed); // status putar
+    jalankanPemutaran = true; // kontrol memutar
+    readSD(); // tugas putar utama
   }
 }
 
-mjpegStruct getNextFrame(bool firstCall) {
-  // get next cluster on demand when ready for opened avi
+mjpegStruct getNextFrame(bool panggilanPertama) {
+  // mendapatkan cluster berikutnya pada permintaan ketika siap untuk membuka avi
   mjpegStruct mjpegData = {0, 0, 0};
-  const uint32_t dcVal = 0x63643030; // value of 00dc marker
-  if (firstCall) {
-    playbackState.sTime = millis();
-    playbackState.hTime = millis();
-    playbackState.remainingBuff = false;
-    playbackState.completedPlayback = false;
-    playbackState.frameCnt = 0;
-    playbackState.remainingFrame = 0;
-    playbackState.vidSize = 0;
-    playbackState.buffOffset = 0;
-    playbackState.wTimeTot = 1; // avoid divide by 0
-    playbackState.fTimeTot = 1;
-    playbackState.hTimeTot = 1;
-    playbackState.tTimeTot = 1;
-    playbackState.period = pdMS_TO_TICKS(playbackState.recFPSinterval);
-    playbackState.lastWake = xTaskGetTickCount();
+  const uint32_t dcNilaiSingkat = 0x63643030; // nilai dari penanda 00dc
+  if (panggilanPertama) {
+    pemutaranKeadaan.sTime = millis();
+    pemutaranKeadaan.hTime = millis();
+    pemutaranKeadaan.remainingBuff = false;
+    pemutaranKeadaan.completedPlayback = false;
+    pemutaranKeadaan.jumlahBingkai = 0;
+    pemutaranKeadaan.remainingFrame = 0;
+    pemutaranKeadaan.vidSize = 0;
+    pemutaranKeadaan.buffOffset = 0;
+    pemutaranKeadaan.wTimeTot = 1; // hindari pembagian dengan 0
+    pemutaranKeadaan.fTimeTot = 1;
+    pemutaranKeadaan.hTimeTot = 1;
+    pemutaranKeadaan.tTimeTot = 1;
+    pemutaranKeadaan.period = pdMS_TO_TICKS(pemutaranKeadaan.recFPSinterval);
+    pemutaranKeadaan.lastWake = xTaskGetTickCount();
   }
-  LOG_VRB("http send time %lu ms", millis() - playbackState.hTime);
-  playbackState.hTimeTot += millis() - playbackState.hTime;
-  uint32_t mTime = millis();
+  LOG_VRB("http send time %lu ms", millis() - pemutaranKeadaan.hTime);
+  pemutaranKeadaan.hTimeTot += millis() - pemutaranKeadaan.hTime;
+  uint32_t mWaktu = millis();
   if (!stopPlayback.load(std::memory_order_relaxed)) {
-    // continue sending out frames
-    if (!playbackState.remainingBuff) {
-      // load more data from SD
-      mTime = millis();
-      // move final bytes to buffer start in case jpeg marker at end of buffer
+    // terus mengirim bingkai
+    if (!pemutaranKeadaan.remainingBuff) {
+      // beban lebih banyak data dari SD
+      mWaktu = millis();
+      // pindahkan bytes akhir untuk buffer mulai dalam kasus jpeg marker diakhir buffer
       memcpy(iSDbuffer, iSDbuffer + RAMSIZE, CHUNK_HDR);
-      xSemaphoreTake(readSemaphore, portMAX_DELAY); // wait for read from SD card completed
-      playbackState.buffLen = playbackState.readLen;
-      LOG_VRB("SD wait time %lu ms", millis() - mTime);
-      playbackState.wTimeTot += millis() - mTime;
-      mTime = millis();
-      // overlap buffer by CHUNK_HDR to prevent jpeg marker being split between buffers
-      memcpy(iSDbuffer + CHUNK_HDR, iSDbuffer + RAMSIZE + CHUNK_HDR, playbackState.buffLen); // load new cluster from double buffer
-      LOG_VRB("memcpy took %lu ms for %u bytes", millis() - mTime, (unsigned int)playbackState.buffLen);
-      playbackState.fTimeTot += millis() - mTime;
-      playbackState.remainingBuff = true;
-      if (playbackState.buffOffset > RAMSIZE) playbackState.buffOffset = 4; // special case, marker overlaps end of buffer
-      else playbackState.buffOffset = playbackState.frameCnt ? 0 : CHUNK_HDR; // only before 1st frame
-      xTaskNotifyGive(playbackHandle); // wake up task to get next cluster - sets readLen
+      xSemaphoreTake(bacaSemafor, portMAX_DELAY); // tunggu untuk membaca dari kartu SD selesai
+      pemutaranKeadaan.buffLen = pemutaranKeadaan.readLen;
+      LOG_VRB("SD wait time %lu ms", millis() - mWaktu);
+      pemutaranKeadaan.wTimeTot += millis() - mWaktu;
+      mWaktu = millis();
+      // buffer overlap dengan CHUNK_HDR untuk mencegah penanda jpeg menjadi split diantara buffer
+      memcpy(iSDbuffer + CHUNK_HDR, iSDbuffer + RAMSIZE + CHUNK_HDR, pemutaranKeadaan.buffLen); // muat cluster baru dari buffer ganda
+      LOG_VRB("memcpy took %lu ms for %u bytes", millis() - mWaktu, (unsigned int)pemutaranKeadaan.buffLen);
+      pemutaranKeadaan.fTimeTot += millis() - mWaktu;
+      pemutaranKeadaan.remainingBuff = true;
+      if (pemutaranKeadaan.buffOffset > RAMSIZE) pemutaranKeadaan.buffOffset = 4; // khusus case, signmark tumpang tindih akhir dari buffer
+      else pemutaranKeadaan.buffOffset = pemutaranKeadaan.jumlahBingkai ? 0 : CHUNK_HDR; // Hanya sebelum bingkai pertama
+      xTaskNotifyGive(pemutaranPegangan); // bangun tugas untuk mendapatkan cluster - set bacaLen berikutnya
     }
-    mTime = millis();
-    if (!playbackState.remainingFrame) {
-      // at start of jpeg frame marker
-      uint32_t inVal;
-      memcpy(&inVal, iSDbuffer + playbackState.buffOffset, 4);
-      if (inVal != dcVal) {
-        // reached end of frames to stream
-        mjpegData.buffLen = playbackState.buffOffset; // remainder of final jpeg
-        mjpegData.buffOffset = 0; // from start of buff
+    mWaktu = millis();
+    if (!pemutaranKeadaan.remainingFrame) {
+      // di awal dari jpeg bingkai marker
+      uint32_t masukNilaiSingkat;
+      memcpy(&masukNilaiSingkat, iSDbuffer + pemutaranKeadaan.buffOffset, 4);
+      if (masukNilaiSingkat != dcNilaiSingkat) {
+        // mencapai akhir dari bingkai ke stream
+        mjpegData.buffLen = pemutaranKeadaan.buffOffset; // sisa dari jpeg terakhir
+        mjpegData.buffOffset = 0; // Dari awal buff
         mjpegData.jpegSize = 0;
         stopPlayback.store(true, std::memory_order_relaxed);
-        playbackState.completedPlayback = true;
-        LOG_CMD("#SP"); // notify browser
+        pemutaranKeadaan.completedPlayback = true;
+        LOG_CMD("#SP"); // beritahu peramban
         return mjpegData;
       } else {
-        // get jpeg frame size
+        // get ukuran bingkai jpeg
         uint32_t jpegSize;
-        memcpy(&jpegSize, iSDbuffer + playbackState.buffOffset + 4, 4);
-        playbackState.remainingFrame = jpegSize;
-        playbackState.vidSize += jpegSize;
-        playbackState.buffOffset += CHUNK_HDR; // skip over marker
-        mjpegData.jpegSize = jpegSize; // signal start of jpeg to webServer
-        mTime = millis();
-        // wait for adjusted frame rate interval to continue
-        vTaskDelayUntil(&playbackState.lastWake, playbackState.period);
-        LOG_VRB("frame timer wait %lu ms", millis() - mTime);
-        playbackState.tTimeTot += millis() - mTime;
-        playbackState.frameCnt++;
+        memcpy(&jpegSize, iSDbuffer + pemutaranKeadaan.buffOffset + 4, 4);
+        pemutaranKeadaan.remainingFrame = jpegSize;
+        pemutaranKeadaan.vidSize += jpegSize;
+        pemutaranKeadaan.buffOffset += CHUNK_HDR; // lewati penanda
+        mjpegData.jpegSize = jpegSize; // awal sinyal dari jpeg ke peladenWeb
+        mWaktu = millis();
+        // tunggu untuk menyesuaikan jeda tingkat bingkai untuk melanjutkan
+        vTaskDelayUntil(&pemutaranKeadaan.lastWake, pemutaranKeadaan.period);
+        LOG_VRB("frame timer wait %lu ms", millis() - mWaktu);
+        pemutaranKeadaan.tTimeTot += millis() - mWaktu;
+        pemutaranKeadaan.jumlahBingkai++;
         showProgress();
       }
-    } else mjpegData.jpegSize = 0; // within frame
-    // determine amount of data to send to webServer
-    if (playbackState.buffOffset > RAMSIZE) mjpegData.buffLen = 0; // special case
-    else mjpegData.buffLen = (playbackState.remainingFrame > playbackState.buffLen - playbackState.buffOffset) ? playbackState.buffLen - playbackState.buffOffset : playbackState.remainingFrame;
-    mjpegData.buffOffset = playbackState.buffOffset; // from here
-    playbackState.remainingFrame -= mjpegData.buffLen;
-    playbackState.buffOffset += mjpegData.buffLen;
-    if (playbackState.buffOffset >= playbackState.buffLen) playbackState.remainingBuff = false;
+    } else mjpegData.jpegSize = 0; // dalam bingkai
+    // menentukan jumlah data yang akan dikirim ke peladenWeb
+    if (pemutaranKeadaan.buffOffset > RAMSIZE) mjpegData.buffLen = 0; // kasus khusus
+    else mjpegData.buffLen = (pemutaranKeadaan.remainingFrame > pemutaranKeadaan.buffLen - pemutaranKeadaan.buffOffset) ? pemutaranKeadaan.buffLen - pemutaranKeadaan.buffOffset : pemutaranKeadaan.remainingFrame;
+    mjpegData.buffOffset = pemutaranKeadaan.buffOffset; // dari sini
+    pemutaranKeadaan.remainingFrame -= mjpegData.buffLen;
+    pemutaranKeadaan.buffOffset += mjpegData.buffLen;
+    if (pemutaranKeadaan.buffOffset >= pemutaranKeadaan.buffLen) pemutaranKeadaan.remainingBuff = false;
   } else {
-    // finished, close SD file used for streaming
-    playbackFile.close();
+    // selesai, tutup berkas SD digunakan untuk streaming
+    pemutaranBerkas.close();
     logLine();
-    if (!playbackState.completedPlayback) LOG_INF("Force close playback");
-    uint32_t playDuration = (millis() - playbackState.sTime) / 1000;
-    if (playDuration == 0) playDuration = 1; // Guard against division by zero.
-    uint32_t totBusy = playbackState.wTimeTot + playbackState.fTimeTot + playbackState.hTimeTot;
+    if (!pemutaranKeadaan.completedPlayback) LOG_INF("Force close playback");
+    uint32_t playDurasi = (millis() - pemutaranKeadaan.sTime) / 1000;
+    if (playDurasi == 0) playDurasi = 1; // Jaga jarak dari Division dengan nol.
+    uint32_t totSibuk = pemutaranKeadaan.wTimeTot + pemutaranKeadaan.fTimeTot + pemutaranKeadaan.hTimeTot;
     LOG_INF("******** AVI playback stats ********");
-    LOG_INF("Playback %s", aviFileName);
-    LOG_INF("Recorded FPS %u, duration %lu secs", playbackState.recFPS, playbackState.recDuration);
-    if (playDuration > 0) {
-      LOG_INF("Playback FPS %0.1f, duration %lu secs", (float)playbackState.frameCnt / playDuration, playDuration);
+    LOG_INF("Playback %s", aviBerkasNama);
+    LOG_INF("Recorded FPS %u, duration %lu secs", pemutaranKeadaan.recFPS, pemutaranKeadaan.recDuration);
+    if (playDurasi > 0) {
+      LOG_INF("Playback FPS %0.1f, duration %lu secs", (float)pemutaranKeadaan.jumlahBingkai / playDurasi, playDurasi);
     } else {
-      LOG_INF("Playback FPS 0.0, duration %lu secs", playDuration);
+      LOG_INF("Playback FPS 0.0, duration %lu secs", playDurasi);
     }
-    LOG_INF("Number of frames: %u", playbackState.frameCnt);
-    vTaskDelay(pdMS_TO_TICKS(10)); // allow time for lower priority logging task to catch up
-    if (playbackState.frameCnt > 0) {
-      if (playbackState.wTimeTot > 0) {
-        LOG_INF("Average SD read speed: %lu kB/s", ((playbackState.vidSize / playbackState.wTimeTot) * 1000) / 1024);
+    LOG_INF("Number of frames: %u", pemutaranKeadaan.jumlahBingkai);
+    vTaskDelay(pdMS_TO_TICKS(10)); // ijinkan waktu untuk menurunkan prioritas loging tugas untuk mengejar ketinggalan
+    if (pemutaranKeadaan.jumlahBingkai > 0) {
+      if (pemutaranKeadaan.wTimeTot > 0) {
+        LOG_INF("Average SD read speed: %lu kB/s", ((pemutaranKeadaan.vidSize / pemutaranKeadaan.wTimeTot) * 1000) / 1024);
       } else {
         LOG_INF("Average SD read speed: 0 kB/s");
       }
-      LOG_INF("Average frame SD read time: %lu ms", playbackState.wTimeTot / playbackState.frameCnt);
-      LOG_INF("Average frame processing time: %lu ms", playbackState.fTimeTot / playbackState.frameCnt);
-      LOG_INF("Average frame delay time: %lu ms", playbackState.tTimeTot / playbackState.frameCnt);
-      LOG_INF("Average http send time: %lu ms", playbackState.hTimeTot / playbackState.frameCnt);
-      uint32_t totalDuration = totBusy + playbackState.tTimeTot;
-      if (totalDuration > 0) {
-        LOG_INF("Busy: %lu%%", std::min(100 * totBusy / totalDuration, (uint32_t)100));
+      LOG_INF("Average frame SD read time: %lu ms", pemutaranKeadaan.wTimeTot / pemutaranKeadaan.jumlahBingkai);
+      LOG_INF("Average frame processing time: %lu ms", pemutaranKeadaan.fTimeTot / pemutaranKeadaan.jumlahBingkai);
+      LOG_INF("Average frame delay time: %lu ms", pemutaranKeadaan.tTimeTot / pemutaranKeadaan.jumlahBingkai);
+      LOG_INF("Average http send time: %lu ms", pemutaranKeadaan.hTimeTot / pemutaranKeadaan.jumlahBingkai);
+      uint32_t durasiTotal = totSibuk + pemutaranKeadaan.tTimeTot;
+      if (durasiTotal > 0) {
+        LOG_INF("Busy: %lu%%", std::min(100 * totSibuk / durasiTotal, (uint32_t)100));
       } else {
         LOG_INF("Busy: 0%%");
       }
@@ -967,32 +966,32 @@ mjpegStruct getNextFrame(bool firstCall) {
     checkMemory();
     LOG_INF("*************************************\n");
     stopPlayback.store(false, std::memory_order_relaxed);
-    isPlaying.store(false, std::memory_order_relaxed);
-    mjpegData.buffLen = mjpegData.buffOffset = 0; // signal end of jpeg
+    apakahMemutar.store(false, std::memory_order_relaxed);
+    mjpegData.buffLen = mjpegData.buffOffset = 0; // ujung sinyal dari jpeg
   }
-  playbackState.hTime = millis();
+  pemutaranKeadaan.hTime = millis();
   return mjpegData;
 }
 
 void stopPlaying(const char* reason) {
-  if (isPlaying.load(std::memory_order_relaxed)) {
-    // force stop any currently running playback
+  if (apakahMemutar.load(std::memory_order_relaxed)) {
+    // paksa hentikan sebarang yang sedang berjalan memutar
     stopPlayback.store(true, std::memory_order_relaxed);
-    // wait till stopped cleanly, but prevent infinite loop
-    uint32_t timeOut = millis();
-    while (doPlayback && (millis() - timeOut < MAX_FRAME_WAIT)) {
-      vTaskDelay(pdMS_TO_TICKS(10)); // Yield to prevent WDT reset
+    // tunggu sampai berhenti bersih, tapi mencegah loop tak terbatas
+    uint32_t waktuKeluar = millis();
+    while (jalankanPemutaran && (millis() - waktuKeluar < MAX_FRAME_WAIT)) {
+      vTaskDelay(pdMS_TO_TICKS(10)); // Menyerah untuk mencegah reset WDT
     }
-    if (doPlayback) {
-      // not yet closed, so force close
-      doPlayback = false; // stop webserver playback
-      xSemaphoreGive(readSemaphore); // Unblock any waiting read task
-      vTaskDelay(pdMS_TO_TICKS(10)); // Reduced from 200ms to minimize jitter, sufficient for task switch
+    if (jalankanPemutaran) {
+      // belum ditutup, jadi paksa tutup
+      jalankanPemutaran = false; // Hentikan pemutaran webserver
+      xSemaphoreGive(bacaSemafor); // Jangan blokir tugas baca yang sudah menunggu
+      vTaskDelay(pdMS_TO_TICKS(10)); // Dikurangi dari 200m untuk meminimalkan goncangan, cukup untuk saklar tugas
     }
     logLine();
     LOG_INF("Playback stopped: %s", reason);
     stopPlayback.store(false, std::memory_order_relaxed);
-    isPlaying.store(false, std::memory_order_relaxed);
+    apakahMemutar.store(false, std::memory_order_relaxed);
   }
 }
 
@@ -1007,17 +1006,17 @@ static void playbackTask(void* parameter) {
 /******************* Startup ********************/
 
 static bool startSDtasks() {
-  // tasks to manage SD card operation
-  // set initial camera framesize and FPS from configs
+  // tugas untuk mengelola operasi kartu SD
+  // Ambil ukuran bingkai dan FPS awal dari konfigurasi
   sensor_t * s = esp_camera_sensor_get();
-  s->set_framesize(s, (framesize_t)fsizePtr);
+  s->set_framesize(s, (framesize_t)fsizePenunjuk);
   setFPS(FPS);
-  xTaskCreateWithCaps(&playbackTask, "playbackTask", PLAYBACK_STACK_SIZE, NULL, PLAY_PRI, &playbackHandle, STACK_MEM);
-  xTaskCreate(&captureTask, "captureTask", CAPTURE_STACK_SIZE, NULL, CAPTURE_PRI, &captureHandle);
-  if (captureHandle == NULL) {
-    // Usually insufficient memory
-    snprintf(startupFailure, SF_LEN, STARTUP_FAIL "Insufficient memory, remove optional features");
-    LOG_WRN("%s", startupFailure);
+  xTaskCreateWithCaps(&playbackTask, "playbackTask", PLAYBACK_STACK_SIZE, NULL, PLAY_PRI, &pemutaranPegangan, STACK_MEM);
+  xTaskCreate(&captureTask, "captureTask", CAPTURE_STACK_SIZE, NULL, CAPTURE_PRI, &peganganTangkap);
+  if (peganganTangkap == NULL) {
+    // Biasanya memori tidak cukup
+    snprintf(awalSistemKegagalan, SF_LEN, STARTUP_FAIL "Insufficient memory, remove optional features");
+    LOG_WRN("%s", awalSistemKegagalan);
     OTAprereq();
     return false;
   }
@@ -1026,39 +1025,39 @@ static bool startSDtasks() {
 }
 
 bool prepRecording() {
-  // initialisation & prep for AVI capture
-  readSemaphore = xSemaphoreCreateBinary();
+  // inisialisasi & persiapan untuk penangkapan AVI
+  bacaSemafor = xSemaphoreCreateBinary();
   aviMutex = xSemaphoreCreateMutex();
-  motionSemaphore = xSemaphoreCreateBinary();
-  frameReadySemaphore = xSemaphoreCreateBinary(); // Initialize event-driven wait semaphore
-  for (int i = 0; i < vidStreams; i++) frameSemaphore[i] = xSemaphoreCreateBinary();
-  reloadConfigs(); // apply camera config
+  semaforGerakan = xSemaphoreCreateBinary();
+  bingkaiSiapSemafor = xSemaphoreCreateBinary(); // Inisialisasikan objek-show-driven tunggu semaphore
+  for (int i = 0; i < gambarAliran; i++) semaforBingkai[i] = xSemaphoreCreateBinary();
+  reloadConfigs(); // aplikasikan konfigurasi kamera
   if (!startSDtasks()) return false;
 #if INCLUDE_TINYML
-  LOG_INF("%sUsing TinyML", mlUse ? "" : "Not ");
+  LOG_INF("%sUsing TinyML", mlGunakan ? "" : "Not ");
 #endif
 
   if ((fs::LittleFSFS*)&STORAGE == &LittleFS) {
-    // prevent recording
-    sdFreeSpaceMode = 0;
-    sdMinCardFreeSpace = 0;
-    doRecording = false;
+    // mencegah perekaman
+    sdBebasRuangMode = 0;
+    sdMinimumKartuBebasRuang = 0;
+    jalankanPerekaman = false;
     sdLog = false;
-    useMotion = false;
+    gunakanDeteksiGerak = false;
     LOG_WRN("Recording disabled as no SD card");
   } else {
     LOG_INF("To record new AVI, do one of:");
     LOG_INF("- press Start Recording on web page");
 #if INCLUDE_PERIPH
-    if (pirUse) {
+    if (pirGunakan) {
       LOG_INF("- attach PIR to pin %u", pirPin);
       LOG_INF("- raise pin %u to 3.3V", pirPin);
     }
 #endif
 #if INCLUDE_I2C
-    if (accelUse) LOG_INF("- accelerometer movement");
+    if (akselerometerGunakan) LOG_INF("- accelerometer movement");
 #endif
-    if (useMotion) LOG_INF("- move in front of camera");
+    if (gunakanDeteksiGerak) LOG_INF("- move in front of camera");
   }
   logLine();
   debugMemory("prepRecording");
@@ -1066,23 +1065,23 @@ bool prepRecording() {
 }
 
 bool waitForFrame() {
-  // wait for kept frame to be available
-  uint32_t startTime = millis();
-  doKeepFrame = true;
-  // Prefer event-driven wait with timeout to reduce jitter and CPU load
-  if (frameReadySemaphore != NULL) {
-    TickType_t timeoutTicks = pdMS_TO_TICKS(MAX_FRAME_WAIT);
-    if (xSemaphoreTake(frameReadySemaphore, timeoutTicks) == pdTRUE) {
-      if (alertBufferSize > 0) return true;
+  // tunggu bingkai yang disimpan tersedia
+  uint32_t waktuMulai = millis();
+  jalankanSimpanBingkai = true;
+  // Lebih suka acara-driven tunggu dengan waktu habis untuk mengurangi goncang dan beban CPU
+  if (bingkaiSiapSemafor != NULL) {
+    TickType_t batasWaktuKetukan = pdMS_TO_TICKS(MAX_FRAME_WAIT);
+    if (xSemaphoreTake(bingkaiSiapSemafor, batasWaktuKetukan) == pdTRUE) {
+      if (peringatanPenyanggaUkuranData > 0) return true;
     }
   } else {
-    // Safe fallback to polling delay if semaphore is unavailable
-    while (doKeepFrame && (millis() - startTime < MAX_FRAME_WAIT)) {
+    // Jatuh kembali ke delay polling jika semaphore tidak tersedia
+    while (jalankanSimpanBingkai && (millis() - waktuMulai < MAX_FRAME_WAIT)) {
       vTaskDelay(pdMS_TO_TICKS(100));
     }
   }
   
-  if (!doKeepFrame && alertBufferSize > 0) return true;
+  if (!jalankanSimpanBingkai && peringatanPenyanggaUkuranData > 0) return true;
   LOG_WRN("Unable to fetch image");
   return false;
 }
@@ -1091,50 +1090,50 @@ void appShutdown() {
   timeLapse(NULL, true);
 }
 
-static void deleteTask(TaskHandle_t& thisTaskHandle) {
-  // hangs if try deleting null thisTaskHandle
-  if (thisTaskHandle != NULL) vTaskDelete(thisTaskHandle);
-  thisTaskHandle = NULL;
+static void deleteTask(TaskHandle_t& iniTugasPegangan) {
+  // hangs jika mencoba menghapus null Tangan Tugas ini
+  if (iniTugasPegangan != NULL) vTaskDelete(iniTugasPegangan);
+  iniTugasPegangan = NULL;
 }
 
 void endTasks() {
-  for (int i = 0; i < numStreams; i++) deleteTask(sustainHandle[i]);
-  deleteTask(captureHandle);
-  deleteTask(playbackHandle);
+  for (int i = 0; i < jumlahAliran; i++) deleteTask(sustainPegangan[i]);
+  deleteTask(peganganTangkap);
+  deleteTask(pemutaranPegangan);
 #if INCLUDE_TELEM
-  deleteTask(telemetryHandle);
+  deleteTask(peganganTelemetri);
 #endif
 #if INCLUDE_PERIPH
-  deleteTask(servoHandle);
-  deleteTask(stickHandle);
+  deleteTask(peganganServo);
+  deleteTask(tuasPegangan);
 #if INCLUDE_DS18B20
   deleteTask(DS18B20handle);
 #endif
 #endif
 #if INCLUDE_SMTP
-  deleteTask(emailHandle);
+  deleteTask(surelPegangan);
 #endif
 #if INCLUDE_FTP_HFS
-  deleteTask(fsHandle);
+  deleteTask(fsPegangan);
 #endif
 #if INCLUDE_TGRAM
-  deleteTask(telegramHandle);
+  deleteTask(telegramPegangan);
 #endif
 #if INCLUDE_AUDIO
-  deleteTask(audioHandle);
+  deleteTask(peganganAudio);
 #endif
-  deleteTask(statusCheckHandle);
+  deleteTask(statusDataPeriksaPegangan);
     
-  // Clean up semaphores to prevent resource leaks
-  if (frameReadySemaphore != NULL) {
-    vSemaphoreDelete(frameReadySemaphore);
-    frameReadySemaphore = NULL;
+  // Bersihkan semaphores untuk mencegah kebocoran sumber daya
+  if (bingkaiSiapSemafor != NULL) {
+    vSemaphoreDelete(bingkaiSiapSemafor);
+    bingkaiSiapSemafor = NULL;
   }
 }
 
 void OTAprereq() {
-  // free up heap space, or crashes esp32
-  doPlayback = forceRecord = false;
+  // bebas naik tempap space, atau crash esp32
+  jalankanPemutaran = paksaRekam = false;
 #if INCLUDE_PERIPH
   setStickTimer(false);
 #endif
@@ -1145,14 +1144,14 @@ void OTAprereq() {
 }
 
 #ifdef CAMERA_MODEL_DFRobot_FireBeetle2_ESP32S3
-// This board has a configurable power supply
-// Need to instal following library
+// Papan ini memiliki pasokan daya yang dapat diatur
+// Pasang pustaka berikut
 #include "DFRobot_AXP313A.h" // https://github.com/cdjq/DFRobot_AXP313A
 DFRobot_AXP313A axp;
 
 static bool camPower() {
-  int pwrRetry = 5;
-  while (pwrRetry--) {
+  int pwrCobaLagi = 5;
+  while (pwrCobaLagi--) {
     if (axp.begin() == 0) {
       axp.enableCameraPower(axp.eOV2640);
       return true;
@@ -1171,13 +1170,13 @@ static bool camPower() {
 #endif
 
 static esp_err_t changeXCLK(camera_config_t config) {
-  // since the original setup doesnt create over 20MHz clock, we do it forcefully
+  // sejak setup asli tidak membuat lebih dari 20MHz jam, kita melakukannya paksa
   if (config.xclk_freq_hz <= 20 * OneMHz) return ESP_OK;
-  esp_err_t res = ESP_OK;
-  // Deinitialize the existing LEDC configuration
+  esp_err_t hasilOperasi = ESP_OK;
+  // Deinitialize konfigurasi LEDC yang ada
   ledc_stop(LEDC_LOW_SPEED_MODE, config.ledc_channel, 0);
   vTaskDelay(pdMS_TO_TICKS(5));
-  // Configure the LEDC timer
+  // Atur timer LEDC
   ledc_timer_config_t ledc_timer = {
     .speed_mode = LEDC_LOW_SPEED_MODE,
     .duty_resolution = LEDC_TIMER_1_BIT,
@@ -1185,78 +1184,78 @@ static esp_err_t changeXCLK(camera_config_t config) {
     .freq_hz = (uint32_t)config.xclk_freq_hz,
     .clk_cfg = LEDC_AUTO_CLK
   };
-  res = ledc_timer_config(&ledc_timer);
-  if (res != ESP_OK) {
-    LOG_ERR("Failed to configure timer %s", espErrMsg(res));
-    return res;
+  hasilOperasi = ledc_timer_config(&ledc_timer);
+  if (hasilOperasi != ESP_OK) {
+    LOG_ERR("Failed to configure timer %s", espErrMsg(hasilOperasi));
+    return hasilOperasi;
   }
-  // Configure the LEDC channel
+  // Atur kanal LEDC
   ledc_channel_config_t ledc_channel = {
     .gpio_num = XCLK_GPIO_NUM,
     .speed_mode = LEDC_LOW_SPEED_MODE,
     .channel = config.ledc_channel,
     .intr_type = LEDC_INTR_DISABLE,
     .timer_sel = config.ledc_timer,
-    .duty = 1,  // 50% duty cycle for 1-bit resolution
+    .duty = 1,  // Siklus tugas 50% untuk resolusi 1-bit
     .hpoint = 0
   };
-  res = ledc_channel_config(&ledc_channel);
-  if (res != ESP_OK) {
-    LOG_ERR("Failed to configure channel %s", espErrMsg(res));
-    return res;
+  hasilOperasi = ledc_channel_config(&ledc_channel);
+  if (hasilOperasi != ESP_OK) {
+    LOG_ERR("Failed to configure channel %s", espErrMsg(hasilOperasi));
+    return hasilOperasi;
   }
-  vTaskDelay(pdMS_TO_TICKS(200)); // base on datasheet, it needs < 300 ms for configuration to settle in. we just put 200ms. it doesnt hurt.
-  return res;
+  vTaskDelay(pdMS_TO_TICKS(200)); // Lembar data menyebutkan waktu stabilisasi kurang dari 300 ms. Di sini dipakai 200 ms.
+  return hasilOperasi;
 }
 
 bool initCam() {
-  // initialise camera depending on model and board
-  if (FRAMESIZE_INVALID != sizeof(frameData) / sizeof(frameData[0]))
-    LOG_ERR("framesize_t entries %d != frameData entries %d", FRAMESIZE_INVALID, sizeof(frameData) / sizeof(frameData[0]));
+  // inisialisasi kamera tergantung pada model dan papan
+  if (FRAMESIZE_INVALID != sizeof(dataBingkai) / sizeof(dataBingkai[0]))
+    LOG_ERR("framesize_t entries %d != frameData entries %d", FRAMESIZE_INVALID, sizeof(dataBingkai) / sizeof(dataBingkai[0]));
   if (!camPower()) return false;
 #if INCLUDE_I2C
   if (shareI2C(SIOD_GPIO_NUM, SIOC_GPIO_NUM)) {
-    // if shared, set camera to use shared
+    // jika dibagi, set kamera untuk digunakan bersama
     siodGpio = -1;
     siocGpio = -1;
   }
 #endif
 
-  // Cache PSRAM size to avoid multiple hardware/register reads
-  const size_t psramSize = ESP.getPsramSize();
+  // Ukuran PSRAM cache untuk menghindari multiple perangkat keras/register dibaca
+  const size_t psramUkuranData = ESP.getPsramSize();
 
-  // buffer sizing depends on psram size (2M, 4M or 8M)
+  // buffer size bergantung pada ukuran psram (2M, 4M atau 8M)
   // FRAMESIZE_QSXGA = 1MB, FRAMESIZE_UXGA = 375KB (as JPEG)
-  // Omnivision camera models
-  maxFS = FRAMESIZE_SVGA; // 2M
-  if (psramSize > 5 * ONEMEG) maxFS = FRAMESIZE_QSXGA; // 8M
-  else if (psramSize > 3 * ONEMEG) maxFS = FRAMESIZE_UXGA; // 4M
+  // Model kamera Omnivision
+  fSMaksimum = FRAMESIZE_SVGA; // 2M
+  if (psramUkuranData > 5 * ONEMEG) fSMaksimum = FRAMESIZE_QSXGA; // 8M
+  else if (psramUkuranData > 3 * ONEMEG) fSMaksimum = FRAMESIZE_UXGA; // 4M
 #ifdef USE_PY260
-  // PY260 camera has different frame sizes
-  maxFS = (psramSize > 5 * ONEMEG) ? FRAMESIZE_5MP : FRAMESIZE_HD;
+  // Kamera PY260 memiliki ukuran bingkai yang berbeda
+  fSMaksimum = (psramUkuranData > 5 * ONEMEG) ? FRAMESIZE_5MP : FRAMESIZE_HD;
 #endif
   
-  // Cache frame data reference to avoid repeated array indexing
-  const auto& frameInfo = frameData[maxFS];
+  // Referensi data bingkai cache untuk menghindari pengindeksan array berulang
+  const auto& infoBingkai = dataBingkai[fSMaksimum];
   
-  // define buffer size depending on maximum frame size available, esp32-camera/driver/cam_hal.c: cam_obj->recv_size
-  // Use size_t to prevent integer overflow during multiplication
-  size_t requiredBuffSize = static_cast<size_t>(frameInfo.frameWidth) * frameInfo.frameHeight / 5;
-  maxFrameBuffSize = maxAlertBuffSize = requiredBuffSize;
+  // Sesuaikan ukuran penyangga dengan ukuran bingkai maksimum dalam esp32-camera/driver/cam_hal.c
+  // Gunakan ukuran_t untuk mencegah integer overflow selama perkalian
+  size_t dibutuhkanTampunganUkuranData = static_cast<size_t>(infoBingkai.frameWidth) * infoBingkai.frameHeight / 5;
+  maksimumBingkaiTampunganUkuranData = maksimumPeringatanTampunganUkuranData = dibutuhkanTampunganUkuranData;
   
   if (alertBuffer == NULL) {
-    alertBuffer = psramFound() ? static_cast<uint8_t*>(ps_malloc(maxAlertBuffSize)) : static_cast<uint8_t*>(malloc(maxAlertBuffSize));
+    alertBuffer = psramFound() ? static_cast<uint8_t*>(ps_malloc(maksimumPeringatanTampunganUkuranData)) : static_cast<uint8_t*>(malloc(maksimumPeringatanTampunganUkuranData));
     if (alertBuffer == NULL) {
-      LOG_ERR("Failed to allocate alertBuffer (%u bytes)", static_cast<unsigned int>(maxAlertBuffSize));
-      snprintf(startupFailure, SF_LEN, STARTUP_FAIL "Memory allocation failed for alert buffer");
+      LOG_ERR("Failed to allocate alertBuffer (%u bytes)", static_cast<unsigned int>(maksimumPeringatanTampunganUkuranData));
+      snprintf(awalSistemKegagalan, SF_LEN, STARTUP_FAIL "Memory allocation failed for alert buffer");
       return false;
     }
   }
   
-  LOG_INF("Max frame size for %s PSRAM is %s ", fmtSize(psramSize), frameInfo.frameSizeStr);
+  LOG_INF("Max frame size for %s PSRAM is %s ", fmtSize(psramUkuranData), infoBingkai.frameSizeStr);
 
-  // configure camera
-  // Zero-initialize to prevent undefined behavior from garbage values in unassigned fields
+  // kamera konfigurasi
+  // nitialize-nol untuk mencegah perilaku yang tidak terdefinisi dari nilai sampah dalam daerah yang belum pernah ditandatangani
   camera_config_t config = {0};
   config.ledc_channel = LEDC_CHANNEL_1;
   config.ledc_timer = LEDC_TIMER_1;
@@ -1279,27 +1278,27 @@ bool initCam() {
   config.xclk_freq_hz = xclkMhz * OneMHz;
   config.pixel_format = PIXFORMAT_JPEG;
   config.grab_mode = CAMERA_GRAB_LATEST;
-  // init with high specs to pre-allocate larger buffers
+  // init dengan spesifikasi tinggi untuk pre-alokasi buffer yang lebih besar
   config.fb_location = CAMERA_FB_IN_PSRAM;
-  config.frame_size = maxFS;
+  config.frame_size = fSMaksimum;
   config.jpeg_quality = 12;
   config.fb_count = CAMERA_FB_COUNT;
-  config.sccb_i2c_port = 0; // using I2C 0. to be sure what port we are using.
+  config.sccb_i2c_port = 0; // menggunakan I2C 0. untuk memastikan port apa yang kita gunakan.
 
 #if defined(CAMERA_MODEL_ESP_EYE)
   pinMode(13, INPUT_PULLUP);
   pinMode(14, INPUT_PULLUP);
 #endif
 
-  // camera init
-  esp_err_t err = ESP_FAIL;
+  // init kamera
+  esp_err_t galat = ESP_FAIL;
   uint8_t retries = 2;
-  while (retries && err != ESP_OK) {
-    err = esp_camera_init(&config);
-    if (err == ESP_OK) err = changeXCLK(config);
-    if (err != ESP_OK) {
-      // power cycle the camera, provided pin is connected
-#if (defined(PWDN_GPIO_NUM)) && (PWDN_GPIO_NUM > -1) // both checks are needed. if send -1 to digitalWrite, it can cause crash.
+  while (retries && galat != ESP_OK) {
+    galat = esp_camera_init(&config);
+    if (galat == ESP_OK) galat = changeXCLK(config);
+    if (galat != ESP_OK) {
+      // cycle daya kamera, isian pin tersambung
+#if (defined(PWDN_GPIO_NUM)) && (PWDN_GPIO_NUM > -1) // kedua pemeriksaan dibutuhkan. jika mengirim -1 ke digitalWrite, dapat menyebabkan kecelakaan.
       digitalWrite(PWDN_GPIO_NUM, 1);
       vTaskDelay(pdMS_TO_TICKS(100));
       digitalWrite(PWDN_GPIO_NUM, 0);
@@ -1311,69 +1310,69 @@ bool initCam() {
     }
   }
   setLamp(DevStatus::STARTING);
-  if (err != ESP_OK) {
-    snprintf(saveFailure, SF_LEN, "Camera init error 0x%X:%s on %s", err, espErrMsg(err), CAM_BOARD); // Replaced unsafe sprintf with bounded snprintf.
+  if (galat != ESP_OK) {
+    snprintf(simpanDataKegagalan, SF_LEN, "Camera init error 0x%X:%s on %s", galat, espErrMsg(galat), CAM_BOARD); // Mobil sprintf yang tidak aman dengan bounded snprintf.
   }
-  return err == ESP_OK ? true : false;
+  return galat == ESP_OK ? true : false;
 }
 
 bool prepCam() {
 #if INCLUDE_DRONE
-  // in drone mode, continuous dashcam recording is enabled
-  // set dashcam recording option on
-  timeLapseOn = useMotion = false;
-  if (!dashCamOn) dashCamOn = 2; // apply default 2 minute recordings if not specified
-  colorDepth = GRAYSCALE_BYTES;
+  // dalam mode drone, rekaman dashcam kontinu diaktifkan
+  // Aktifkan perekaman kontinu
+  selangWaktuAktif = gunakanDeteksiGerak = false;
+  if (!dasborKameraAktif) dasborKameraAktif = 2; // terapkan rekaman 2 menit baku bila tidak dispesifikasikan
+  warnaKedalaman = GRAYSCALE_BYTES;
 #endif
 
-  bool res = true;
+  bool hasilOperasi = true;
   uint16_t PID = 0;
   sensor_t* s = esp_camera_sensor_get();
-  if (s == NULL) snprintf(startupFailure, SF_LEN, STARTUP_FAIL "Failed to access camera data on %s", CAM_BOARD);
+  if (s == NULL) snprintf(awalSistemKegagalan, SF_LEN, STARTUP_FAIL "Failed to access camera data on %s", CAM_BOARD);
   else {
     PID = s->id.PID;
     switch (PID) {
       case (OV2640_PID):
-        strlcpy(camModel, "OV2640", sizeof(camModel)); // Replaced unsafe strcpy with bounded strlcpy.
+        strlcpy(modelKamera, "OV2640", sizeof(modelKamera)); // Digantikan dengan strcpy tidak aman dengan strillpy terikat.
         break;
       case (OV3660_PID):
-        strlcpy(camModel, "OV3660", sizeof(camModel)); // Replaced unsafe strcpy with bounded strlcpy.
+        strlcpy(modelKamera, "OV3660", sizeof(modelKamera)); // Digantikan dengan strcpy tidak aman dengan strillpy terikat.
         break;
       case (OV5640_PID): {
-        strlcpy(camModel, "OV5640", sizeof(camModel)); // Replaced unsafe strcpy with bounded strlcpy.
+        strlcpy(modelKamera, "OV5640", sizeof(modelKamera)); // Digantikan dengan strcpy tidak aman dengan strillpy terikat.
 #if INCLUDE_AF
-        // enable autofocus for OV5640 if equipped - see https://github.com/0015/ESP32-OV5640-AF
+        // Aktifkan fokus otomatis OV5640 bila tersedia. Lihat https://github.com/0015/ESP32-OV5640-AF
         ov5640AF.start(s);
-        uint8_t res = ov5640AF.focusInit();
-        if (res == 0) res = ov5640AF.autoFocusMode();
-        if (res == 0) LOG_INF("OV5640 Auto Focus available");
-        else LOG_WRN("OV5640 Auto Focus fail: %u", res);
+        uint8_t hasilOperasi = ov5640AF.focusInit();
+        if (hasilOperasi == 0) hasilOperasi = ov5640AF.autoFocusMode();
+        if (hasilOperasi == 0) LOG_INF("OV5640 Auto Focus available");
+        else LOG_WRN("OV5640 Auto Focus fail: %u", hasilOperasi);
 #endif
         break;
       }
       case (MEGA_CCM_PID):
-        strlcpy(camModel, "PY260", sizeof(camModel)); // Replaced unsafe strcpy with bounded strlcpy.
+        strlcpy(modelKamera, "PY260", sizeof(modelKamera)); // Digantikan dengan strcpy tidak aman dengan strillpy terikat.
         break;
       default:
-        // not recognised
-        // 16 bytes is sufficient for "PID=0xXXXX\0", preventing buffer overflow
-        snprintf(startupFailure, SF_LEN, STARTUP_FAIL "Camera PID=0x%X not recognised", PID);
-        res = false;
+        // tidak dikenali
+        // Sediakan 16 bita untuk PID heksadesimal dan penutup teks
+        snprintf(awalSistemKegagalan, SF_LEN, STARTUP_FAIL "Camera PID=0x%X not recognised", PID);
+        hasilOperasi = false;
         break;
     }
     
-    if (res) {
-      // set frame size to configured value
-      char fsizePtrStr[8] = {0}; // Standardized buffer size to prevent parsing overflow.
-      if (retrieveConfigVal("framesize", fsizePtrStr)) {
-        int parsed_size = 0;
-        auto res = std::from_chars(fsizePtrStr, fsizePtrStr + sizeof(fsizePtrStr), parsed_size);
-        if (res.ec == std::errc{} && res.ptr > fsizePtrStr) {
-          if (parsed_size >= 0 && parsed_size < FRAMESIZE_INVALID) {
-            s->set_framesize(s, static_cast<framesize_t>(parsed_size));
+    if (hasilOperasi) {
+      // Terapkan ukuran bingkai dari konfigurasi
+      char fsizePenunjukTeks[8] = {0}; // Ukuran penyangga standar untuk mencegah parsing overflow.
+      if (retrieveConfigVal("framesize", fsizePenunjukTeks)) {
+        int terurai_UkuranData = 0;
+        auto hasilOperasi = std::from_chars(fsizePenunjukTeks, fsizePenunjukTeks + sizeof(fsizePenunjukTeks), terurai_UkuranData);
+        if (hasilOperasi.ec == std::errc{} && hasilOperasi.ptr > fsizePenunjukTeks) {
+          if (terurai_UkuranData >= 0 && terurai_UkuranData < FRAMESIZE_INVALID) {
+            s->set_framesize(s, static_cast<framesize_t>(terurai_UkuranData));
           } else {
             s->set_framesize(s, FRAMESIZE_VGA);
-            LOG_WRN("Config framessize %d out of bounds, default to VGA", parsed_size);
+            LOG_WRN("Config framessize %d out of bounds, default to VGA", terurai_UkuranData);
           }
         } else {
           s->set_framesize(s, FRAMESIZE_VGA);
@@ -1383,12 +1382,12 @@ bool prepCam() {
         s->set_framesize(s, FRAMESIZE_VGA);
       }
 
-      // model specific corrections
+      // model koreksi spesifik
       if (PID == OV3660_PID) {
-        // initial sensors are flipped vertically and colors are a bit saturated
-        s->set_vflip(s, 1); // flip it back
-        s->set_brightness(s, 1); // up the brightness just a bit
-        s->set_saturation(s, -2); // lower the saturation
+        // sensor awal dibalik vertikal dan warna agak jenuh
+        s->set_vflip(s, 1); // Putar balik.
+        s->set_brightness(s, 1); // up kecerahan hanya sedikit
+        s->set_saturation(s, -2); // Turunkan saturasi
       }
 
   #if defined(CAMERA_MODEL_M5STACK_WIDE) || defined(CAMERA_MODEL_M5STACK_ESP32CAM)
@@ -1399,60 +1398,60 @@ bool prepCam() {
   #if defined(CAMERA_MODEL_ESP32S3_EYE)
       s->set_vflip(s, 1);
   #endif
-      res = true;
+      hasilOperasi = true;
     }
     
-    // check that camera data is accessible and allow sensor AEC/AWB to settle
-    if (res) {
-      // Discard first few frames to allow automatic exposure and white balance to settle.
-      // OV2640 and similar sensors need ~1-2 seconds; 3 frames with small delays is effective.
-      const uint8_t warmupFrames = 3;
-      camera_fb_t* fb = NULL;
+    // periksa data kamera dapat diakses dan ijinkan sensor AEC/AWB untuk menetap
+    if (hasilOperasi) {
+      // Buang beberapa bingkai pertama untuk memungkinkan paparan otomatis dan keseimbangan putih untuk menetap.
+      // OV2640 dan sensor sejenis memerlukan sekitar 1–2 detik. Ambil tiga bingkai dengan jeda singkat.
+      const uint8_t pemanasanBingkaiTotal = 3;
+      camera_fb_t* penampungBingkai = NULL;
       
-      for (uint8_t i = 0; i < warmupFrames; ++i) {
-        fb = esp_camera_fb_get();
-        if (fb != NULL) {
-          esp_camera_fb_return(fb);
-          fb = NULL;
-          // Small delay to allow sensor ISP to adjust AEC/AWB
+      for (uint8_t i = 0; i < pemanasanBingkaiTotal; ++i) {
+        penampungBingkai = esp_camera_fb_get();
+        if (penampungBingkai != NULL) {
+          esp_camera_fb_return(penampungBingkai);
+          penampungBingkai = NULL;
+          // Jeda kecil untuk mengijinkan ISP sensor untuk menyesuaikan AEC/AWB
           vTaskDelay(pdMS_TO_TICKS(150));
         } else {
           LOG_WRN("Camera warmup frame %d failed to grab", i + 1);
-          break; // If it fails, the final check will catch it
+          break; // Jika gagal, cek terakhir akan menangkapnya
         }
       }
 
-      // Final validation frame
-      fb = esp_camera_fb_get();
-      if (fb == NULL) {
-        // usually a camera hardware / ribbon cable fault
-        snprintf(startupFailure, SF_LEN, STARTUP_FAIL "Camera model %s failed to get camera frame - check camera hardware", camModel);
-        res = false;
+      // Bingkai validasi akhir
+      penampungBingkai = esp_camera_fb_get();
+      if (penampungBingkai == NULL) {
+        // biasanya sebuah perangkat keras kamera / kesalahan kabel pita
+        snprintf(awalSistemKegagalan, SF_LEN, STARTUP_FAIL "Camera model %s failed to get camera frame - check camera hardware", modelKamera);
+        hasilOperasi = false;
       } else {
-        esp_camera_fb_return(fb);
-        fb = NULL;
-        res = true;
-        LOG_INF("Camera model %s ready @ %uMHz (AEC/AWB settled)", camModel, xclkMhz);
-        if (timeLapseOn) dashCamOn = 0;
-        if (dashCamOn) {
-          timeLapseOn = useMotion = false; // disable timeLapse and motion recording
-          // Cast to uint32_t to prevent potential integer overflow
-          frameLimit = static_cast<uint32_t>(FPS) * dashCamOn * 60; // frameLimit is not changed if FPS later changed without restart
-          if (frameLimit > maxFrames) {
-            frameLimit = maxFrames;
-            LOG_WRN("Max continuous recording time interval is %d mins", frameLimit / FPS / 60);
+        esp_camera_fb_return(penampungBingkai);
+        penampungBingkai = NULL;
+        hasilOperasi = true;
+        LOG_INF("Camera model %s ready @ %uMHz (AEC/AWB settled)", modelKamera, xclkMhz);
+        if (selangWaktuAktif) dasborKameraAktif = 0;
+        if (dasborKameraAktif) {
+          selangWaktuAktif = gunakanDeteksiGerak = false; // non-aktifkan time lapse dan rekaman gerak
+          // Cast ke uint32_t untuk mencegah potensi integer overflow
+          limitBingkai = static_cast<uint32_t>(FPS) * dasborKameraAktif * 60; // limitBingkai tidak berubah bila FPS kemudian berubah tanpa restart
+          if (limitBingkai > batasBingkai) {
+            limitBingkai = batasBingkai;
+            LOG_WRN("Max continuous recording time interval is %d mins", limitBingkai / FPS / 60);
           } else {
-            LOG_INF("Do continuous recording at %d min intervals", dashCamOn);
+            LOG_INF("Do continuous recording at %d min intervals", dasborKameraAktif);
           }
-          forceRecord = true;
+          paksaRekam = true;
         } else {
-          frameLimit = maxFrames;
+          limitBingkai = batasBingkai;
         }
       }
     }
   }
   debugMemory("prepCam");
-  return res;
+  return hasilOperasi;
 }
 
 #else
@@ -1460,6 +1459,6 @@ bool prepCam() {
 // dummies
 void appShutdown() {}
 void OTAprereq() {}
-uint8_t setFPSlookup(uint8_t val) {return 0;}
+uint8_t setFPSlookup(uint8_t nilaiSingkat) {return 0;}
 
 #endif // AUXILIARY

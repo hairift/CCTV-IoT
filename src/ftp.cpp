@@ -1,4 +1,4 @@
-// Upload SD card or SPIFFS content to a remote server using FTP or HTTPS
+// Unggah isi SD atau SPIFFS ke server jauh menggunakan FTP atau HTTPS
 // 
 // s60sc 2022, 2023
 
@@ -6,33 +6,33 @@
 
 #if INCLUDE_FTP_HFS
 
-// File server params (FTP or HTTPS), setup via web page
-char fsServer[MAX_HOST_LEN];
+// Params server berkas (FTP atau HTTPS), setup melalui halaman web
+char fsPeladen[MAX_HOST_LEN];
 uint16_t fsPort = 21;
-char FS_Pass[MAX_PWD_LEN]; // FTP password or HTTPS passcode
+char FS_Pass[MAX_PWD_LEN]; // Sandi FTP atau kode sandi HTTPS
 char fsWd[FILE_NAME_LEN]; 
 
-static bool uploadInProgress = false;
-uint8_t percentLoaded = 0;
-TaskHandle_t fsHandle = NULL;
-static char storedPathName[FILE_NAME_LEN];
-static char folderPath[FILE_NAME_LEN];
-static byte* fsChunk;
-bool deleteAfter = false; // auto delete after upload
-bool autoUpload = false;  // Automatically upload every created file to remote file server
-bool fsUse = false; // FTP if false, HTTPS if true
+static bool unggahMasukKemajuan = false;
+uint8_t persenTermuat = 0;
+TaskHandle_t fsPegangan = NULL;
+static char storedJalurNama[FILE_NAME_LEN];
+static char jalurDirektoriBerkas[FILE_NAME_LEN];
+static byte* fsPotongan;
+bool hapusSetelah = false; // hapus otomatis setelah upload
+bool otomatisUnggah = false;  // Otomatis mengunggah setiap berkas yang dibuat ke server berkas remote
+bool fsGunakan = false; // FTP jika salah, HTTPS jika benar
 
 
 /******************** HTTPS ********************/
 
-// Upload file of folder of files from local storage to remote HTTPS file server
-// Requires significant heap space due to TLS.
-// Each file POST has following format, where the following values are derived 
-// from the web page:
-//   Host: FS Server
+// Unggah berkas dari berkas dari penyimpanan lokal ke server berkas HTTPS jauh
+// Membutuhkan ruang tumpukan signifikan karena TLS.
+// Setiap berkas POST memiliki format berikut, di mana nilai berikut diturunkan 
+// dari halaman web:
+//   Host: Server FS
 //   port: FS port
 //   passcode: FS password
-//   pathname: FS root dir + selected day folder/file
+//   pathname: FS root dir + hari folder/berkas yang dipilih
 /*
 POST /upload HTTP/1.1
 Host: 192.168.1.135
@@ -41,14 +41,14 @@ Content-Type: multipart/form-data; boundary=123456789000000000000987654321
 
 --123456789000000000000987654321
 Content-disposition: form-data; name="json"
-Content-Type: "application/json"
+Content-Type: "aplikasi/json"
 
 {"pathname":"/FS/root/dir/20231119/20231119_140513_SVGA_20_6_120.avi","passcode":"abcd1234"}
 --123456789000000000000987654321
 Content-disposition: form-data; name="file"; filename="20231119_140513_SVGA_20_6_120.avi"
-Content-Type: "application/octet-stream"
+Content-Type: "aplikasi/octet-stream"
 
-<file content>
+<isi berkas>
 --123456789000000000000987654321
 */
 
@@ -61,38 +61,38 @@ Content-Type: "application/octet-stream"
 #define END_BOUNDARY "\r\n--" BOUNDARY_VAL "--\r\n"
 #define FILE_NAME "file\"; filename=\""
 #define JSON_DATA "{\"pathname\":\"%s%s/%s\",\"passcode\":\"%s\"}"
-#define FORM_OFFSET 256 // offset in fsBuff to prepare form data
+#define FORM_OFFSET 256 // Ofset data formulir dalam penyangga FTP
 
 NetworkClientSecure hclient;
-char* fsBuff;
+char* fsTampungan;
 
-static void postHeader(const char* tmethod, const char* contentType, bool isFile, 
-  size_t fileSize, const char* fileName) {
-  // create http post header
-  char* p = fsBuff + FORM_OFFSET; // leave space for http request data
-  if (isFile) {
+static void postHeader(const char* tmethod, const char* isiJenis, bool apakahBerkas, 
+  size_t ukuranDataBerkas, const char* namaBerkas) {
+  // buat http post header
+  char* p = fsTampungan + FORM_OFFSET; // tinggalkan ruang untuk data permintaan http
+  if (apakahBerkas) {
     p += sprintf(p, FORM_DATA, "json", "", JSON_TYPE);
-    // fsBuff initially contains folder name
-    p += sprintf(p, JSON_DATA, fsWd, folderPath, fileName, FS_Pass);
-    p += sprintf(p, "\r\n" FORM_DATA, FILE_NAME, fileName, BIN_TYPE); 
-  } // else JSON data already loaded by hfsCreateFolder()
-  size_t formLen = strlen(fsBuff + FORM_OFFSET);
-  // create http request header
-  p = fsBuff;
-  if (isFile) fileSize += formLen + strlen(END_BOUNDARY);
-  p += sprintf(p, POST_HDR, tmethod, fsServer, fileSize, isFile ? MULTI_TYPE : JSON_TYPE);
-  size_t reqLen = strlen(fsBuff);
-  // concatenate request and form data
-  if (formLen) {
-    memmove(fsChunk + reqLen, fsChunk + FORM_OFFSET, formLen);
-    fsChunk[reqLen + formLen] = 0;
+    // fsBuff awalnya berisi nama folder
+    p += sprintf(p, JSON_DATA, fsWd, jalurDirektoriBerkas, namaBerkas, FS_Pass);
+    p += sprintf(p, "\r\n" FORM_DATA, FILE_NAME, namaBerkas, BIN_TYPE); 
+  } // Jika tidak, data JSON sudah dimuat oleh hfsCreateFolder()
+  size_t formPanjang = strlen(fsTampungan + FORM_OFFSET);
+  // buat header permintaan http
+  p = fsTampungan;
+  if (apakahBerkas) ukuranDataBerkas += formPanjang + strlen(END_BOUNDARY);
+  p += sprintf(p, POST_HDR, tmethod, fsPeladen, ukuranDataBerkas, apakahBerkas ? MULTI_TYPE : JSON_TYPE);
+  size_t permintaanPanjang = strlen(fsTampungan);
+  // permintaan konkaten dan bentuk data
+  if (formPanjang) {
+    memmove(fsPotongan + permintaanPanjang, fsPotongan + FORM_OFFSET, formPanjang);
+    fsPotongan[permintaanPanjang + formPanjang] = 0;
   }
-  hclient.print(fsBuff); // http header
+  hclient.print(fsTampungan); // http header
 }
 
 static bool hfsStoreFile(File &fh) {
-  // Upload individual file to HTTPS server
-  // reject if folder or not valid file type
+  // Unggah berkas individu ke server HTTPS
+  // tolak bila folder atau bukan tipe berkas yang valid
 #ifdef ISCAM
   if (!strstr(fh.name(), AVI_EXT) && !strstr(fh.name(), CSV_EXT) && !strstr(fh.name(), SRT_EXT)) return false; 
 #else
@@ -100,20 +100,20 @@ static bool hfsStoreFile(File &fh) {
 #endif
   LOG_INF("Upload file: %s, size: %s", fh.name(), fmtSize(fh.size()));    
 
-  // prep POST header and send file to HTTPS server
+  // preparp header POST dan kirim berkas ke server HTTPS
   postHeader("upload", BIN_TYPE, true, fh.size(), fh.name());
-  // upload file content in chunks
-  uint8_t percentLoaded = 0;
-  size_t chunksize = 0, totalSent = 0;
-  while ((chunksize = fh.read((uint8_t*)fsChunk, CHUNKSIZE))) {
-    hclient.write((uint8_t*)fsChunk, chunksize);
-    totalSent += chunksize;
-    if (calcProgress(totalSent, fh.size(), 5, percentLoaded)) {
-      LOG_CMD("#P%u", percentLoaded);
-      LOG_INF("Uploaded %u%%", percentLoaded); 
+  // upload isi berkas dalam potongan
+  uint8_t persenTermuat = 0;
+  size_t chunksize = 0, terkirimTotal = 0;
+  while ((chunksize = fh.read((uint8_t*)fsPotongan, CHUNKSIZE))) {
+    hclient.write((uint8_t*)fsPotongan, chunksize);
+    terkirimTotal += chunksize;
+    if (calcProgress(terkirimTotal, fh.size(), 5, persenTermuat)) {
+      LOG_CMD("#P%u", persenTermuat);
+      LOG_INF("Uploaded %u%%", persenTermuat); 
     }
   }
-  percentLoaded = 100;
+  persenTermuat = 100;
   LOG_CMD("#P0");
   hclient.println(END_BOUNDARY);
   return true;
@@ -121,47 +121,47 @@ static bool hfsStoreFile(File &fh) {
 
 /******************** FTP ********************/
 
-// FTP control
-bool useFtps = false;
-char ftpUser[MAX_HOST_LEN];
-static char rspBuf[256]; // Ftp response buffer
-static char respCodeRx[4]; // ftp response code
+// Kontrol FTP
+bool gunakanFtps = false;
+char ftpPengguna[MAX_HOST_LEN];
+static char rspWadah[256]; // Penyangga respon Ftp
+static char respKodeRx[4]; // Ftp response code
 #define NO_CHECK "999"
 
-// WiFi Clients
+// Klien WiFi
 NetworkClient rclient;
 NetworkClient dclient;
 
-static bool sendFtpCommand(const char* cmd, const char* param, const char* respCode, const char* respCode2 = NO_CHECK) {
-  // build and send ftp command
-  if (cmd[0]) {
-    rclient.print(cmd);
+static bool sendFtpCommand(const char* perintah, const char* param, const char* respKode, const char* respKode2 = NO_CHECK) {
+  // bangun dan kirim perintah ftp
+  if (perintah[0]) {
+    rclient.print(perintah);
     rclient.println(param);
   }
-  LOG_VRB("Sent cmd: %s%s", cmd, param);
+  LOG_VRB("Sent cmd: %s%s", perintah, param);
   
-  // wait for ftp server response
+  // tunggu respon server ftp
   uint32_t start = millis();
-  while (!rclient.available() && millis() < start + (responseTimeoutSecs * 1000)) delay(1);
+  while (!rclient.available() && millis() < start + (responsBatasWaktuDetik * 1000)) delay(1);
   if (!rclient.available()) {
     LOG_WRN("FTP server response timeout");
     return false;
   }
-  // read in response code and message
-  rclient.read((uint8_t*)respCodeRx, 3); 
-  respCodeRx[3] = 0; // terminator
-  int readLen = rclient.read((uint8_t*)rspBuf, 255);
-  if (readLen >= 0) rspBuf[readLen] = 0;
-  uint8_t dumpBuf[64];
-  while (rclient.available()) rclient.read(dumpBuf, sizeof(dumpBuf)); // bin the rest of response
+  // baca dalam balasan kode dan pesan
+  rclient.read((uint8_t*)respKodeRx, 3); 
+  respKodeRx[3] = 0; // terminator
+  int readLen = rclient.read((uint8_t*)rspWadah, 255);
+  if (readLen >= 0) rspWadah[readLen] = 0;
+  uint8_t dumpWadah[64];
+  while (rclient.available()) rclient.read(dumpWadah, sizeof(dumpWadah)); // bin sisa respon
 
-  // check response code with expected
-  LOG_VRB("Rx code: %s, resp: %s", respCodeRx, rspBuf);
-  if (strcmp(respCode, NO_CHECK) == 0) return true; // response code not checked
-  if (strcmp(respCodeRx, respCode) != 0) {
-    if (strcmp(respCodeRx, respCode2) != 0) {
-      // incorrect response code
-      LOG_ERR("Command %s got wrong response: %s %s", cmd, respCodeRx, rspBuf);
+  // periksa kode respon dengan diduga
+  LOG_VRB("Rx code: %s, resp: %s", respKodeRx, rspWadah);
+  if (strcmp(respKode, NO_CHECK) == 0) return true; // kode respon tidak diperiksa
+  if (strcmp(respKodeRx, respKode) != 0) {
+    if (strcmp(respKodeRx, respKode2) != 0) {
+      // kode respon tidak benar
+      LOG_ERR("Command %s got wrong response: %s %s", perintah, respKodeRx, rspWadah);
       return false;
     }
   }
@@ -169,62 +169,62 @@ static bool sendFtpCommand(const char* cmd, const char* param, const char* respC
 }
 
 static bool ftpConnect() {
-  // Connect to ftp or ftps
-  if (rclient.connect(fsServer, fsPort)) {LOG_VRB("FTP connected at %s:%u", fsServer, fsPort);}
+  // Hubungkan ke ftp atau ftps
+  if (rclient.connect(fsPeladen, fsPort)) {LOG_VRB("FTP connected at %s:%u", fsPeladen, fsPort);}
   else {
-    LOG_WRN("Error opening ftp connection to %s:%u", fsServer, fsPort);
+    LOG_WRN("Error opening ftp connection to %s:%u", fsPeladen, fsPort);
     return false;
   }
   if (!sendFtpCommand("", "", "220")) return false;
-  if (useFtps) {
+  if (gunakanFtps) {
     if (sendFtpCommand("AUTH ", "TLS", "234")) {
       /* NOT IMPLEMENTED */
     } else LOG_WRN("FTPS not available");
   }
-  if (!sendFtpCommand("USER ", ftpUser, "331")) return false;
+  if (!sendFtpCommand("USER ", ftpPengguna, "331")) return false;
   if (!sendFtpCommand("PASS ", FS_Pass, "230")) return false;
-  // change to supplied folder
+  // ganti ke folder yang diberikan
   if (!sendFtpCommand("CWD ", fsWd, "250")) return false;
   if (!sendFtpCommand("Type I", "", "200")) return false;
   return true;
 }
 
 static void ftpDisconnect() {
-  // Disconnect from ftp server
+  // Putus dari server ftp
   rclient.println("QUIT");
   dclient.stop();
   rclient.stop();
 }
 
-static bool ftpCreateFolder(const char* folderName) {
-  // create folder if non existent then change to it
-  LOG_VRB("Check for folder %s", folderName);
-  sendFtpCommand("CWD ", folderName, NO_CHECK); 
-  if (strcmp(respCodeRx, "550") == 0) {
-    // non existent folder, create it
-    if (!sendFtpCommand("MKD ", folderName, "257")) return false;
+static bool ftpCreateFolder(const char* namaDirektoriBerkas) {
+  // membuat folder jika tidak ada kemudian ganti ke itu
+  LOG_VRB("Check for folder %s", namaDirektoriBerkas);
+  sendFtpCommand("CWD ", namaDirektoriBerkas, NO_CHECK); 
+  if (strcmp(respKodeRx, "550") == 0) {
+    // folder tidak ada, membuatnya
+    if (!sendFtpCommand("MKD ", namaDirektoriBerkas, "257")) return false;
     //sendFtpCommand("SITE CHMOD 755 ", folderName, "200", "550"); // unix only
-    if (!sendFtpCommand("CWD ", folderName, "250")) return false;         
+    if (!sendFtpCommand("CWD ", namaDirektoriBerkas, "250")) return false;         
   }
   return true;
 }
 
 static bool openDataPort() {
-  // set up port for data transfer
+  // Siapkan port pengiriman data
   if (!sendFtpCommand("PASV", "", "227")) return false;
-  // derive data port number
-  char* p = strchr(rspBuf, '('); // skip over initial text
+  // memperoleh nomor port data
+  char* p = strchr(rspWadah, '('); // lewati teks inisial
   int p1, p2;   
-  int items = sscanf(p, "(%*d,%*d,%*d,%*d,%d,%d)", &p1, &p2);
-  if (items != 2) {
+  int daftar = sscanf(p, "(%*d,%*d,%*d,%*d,%d,%d)", &p1, &p2);
+  if (daftar != 2) {
     LOG_ERR("Failed to parse data port");
     return false;
   }
   int dataPort = (p1 << 8) + p2;
   
-  // Connect to data port
+  // Hubungkan ke port data
   LOG_VRB("Data port: %i", dataPort);
-  if (!dclient.connect(fsServer, dataPort)) {
+  if (!dclient.connect(fsPeladen, dataPort)) {
     LOG_WRN("Data connection failed");   
     return false;
   }
@@ -232,159 +232,159 @@ static bool openDataPort() {
 }
 
 static bool ftpStoreFile(File &fh) {
-  // Upload individual file to current folder, overwrite any existing file 
-  // reject if folder, or not valid file type
+  // Unggah berkas individu ke folder kini, timpa berkas yang telah ada 
+  // tolak bila folder, atau bukan tipe berkas yang valid
 #ifdef ISCAM
   if (!strstr(fh.name(), AVI_EXT) && !strstr(fh.name(), CSV_EXT) && !strstr(fh.name(), SRT_EXT)) return false; 
 #else
   if (!strstr(fh.name(), FILE_EXT)) return false; 
 #endif
-  char ftpSaveName[FILE_NAME_LEN];
-  strcpy(ftpSaveName, fh.name());
-  size_t fileSize = fh.size();
-  LOG_INF("Upload file: %s, size: %s", ftpSaveName, fmtSize(fileSize));    
+  char ftpSimpanDataNama[FILE_NAME_LEN];
+  strcpy(ftpSimpanDataNama, fh.name());
+  size_t ukuranDataBerkas = fh.size();
+  LOG_INF("Upload file: %s, size: %s", ftpSimpanDataNama, fmtSize(ukuranDataBerkas));    
 
-  // open data connection
+  // buka koneksi data
   openDataPort();
-  uint32_t writeBytes = 0; 
-  uint32_t uploadStart = millis();
+  uint32_t tulisBita = 0; 
+  uint32_t unggahAwal = millis();
   size_t readLen, writeLen;
-  if (!sendFtpCommand("STOR ", ftpSaveName, "150", "125")) return false;
+  if (!sendFtpCommand("STOR ", ftpSimpanDataNama, "150", "125")) return false;
   do {
-    // upload file in chunks
-    readLen = fh.read(fsChunk, CHUNKSIZE);  
+    // upload berkas dalam potongan
+    readLen = fh.read(fsPotongan, CHUNKSIZE);  
     if (readLen) {
-      writeLen = dclient.write((const uint8_t*)fsChunk, readLen);
-      writeBytes += writeLen;
+      writeLen = dclient.write((const uint8_t*)fsPotongan, readLen);
+      tulisBita += writeLen;
       if (writeLen == 0) {
         LOG_WRN("Upload file to ftp failed");
         return false;
       }
-      if (calcProgress(writeBytes, fileSize, 5, percentLoaded)) {
-        LOG_CMD("#P%u", percentLoaded);
-        LOG_INF("Uploaded %u%%", percentLoaded);
+      if (calcProgress(tulisBita, ukuranDataBerkas, 5, persenTermuat)) {
+        LOG_CMD("#P%u", persenTermuat);
+        LOG_INF("Uploaded %u%%", persenTermuat);
       }
     }
   } while (readLen > 0);
   dclient.stop();
-  percentLoaded = 100;
+  persenTermuat = 100;
   LOG_CMD("#P0");
-  bool res = sendFtpCommand("", "", "226");
-  if (res) {
-    LOG_ALT("Uploaded %s in %lu sec", fmtSize(writeBytes), (millis() - uploadStart) / 1000);
+  bool hasilOperasi = sendFtpCommand("", "", "226");
+  if (hasilOperasi) {
+    LOG_ALT("Uploaded %s in %lu sec", fmtSize(tulisBita), (millis() - unggahAwal) / 1000);
     //sendFtpCommand("SITE CHMOD 644 ", ftpSaveName, "200", "550"); // unix only
   } else LOG_WRN("File transfer not successful");
-  return res;
+  return hasilOperasi;
 }
 
 
 /******************** Common ********************/
 
-static bool getFolderName(const char* folderName) {
-  // extract folder names from path name
-  strcpy(folderPath, folderName); 
-  int pos = 1; // skip 1st '/'
-  // get each folder name in sequence
-  bool res = true;
-  for (char* p = strchr(folderPath, '/'); (p = strchr(++p, '/')) != NULL; pos = p + 1 - folderPath) {
+static bool getFolderName(const char* namaDirektoriBerkas) {
+  // ekstrak nama folder dari nama lokasi
+  strcpy(jalurDirektoriBerkas, namaDirektoriBerkas); 
+  int pos = 1; // lewati 1/'
+  // mendapatkan setiap nama folder dalam urutan
+  bool hasilOperasi = true;
+  for (char* p = strchr(jalurDirektoriBerkas, '/'); (p = strchr(++p, '/')) != NULL; pos = p + 1 - jalurDirektoriBerkas) {
     *p = 0; // terminator
-    if (!fsUse) res = ftpCreateFolder(folderPath + pos);
+    if (!fsGunakan) hasilOperasi = ftpCreateFolder(jalurDirektoriBerkas + pos);
   }
-  return res;
+  return hasilOperasi;
 }
 
-static bool uploadFolderOrFileFs(const char* fileOrFolder) {
-  // Upload a single file or whole folder using FTP or HTTPS server
-  // folder is uploaded file by file
-  fsBuff = (char*)fsChunk;
-  bool res = fsUse ? remoteServerConnect(hclient, fsServer, fsPort, FSFTP) : ftpConnect();
+static bool uploadFolderOrFileFs(const char* berkasOrDirektoriBerkas) {
+  // Unggah satu berkas atau seluruh folder menggunakan server FTP atau HTTPS
+  // folder diunggah oleh berkas
+  fsTampungan = (char*)fsPotongan;
+  bool hasilOperasi = fsGunakan ? remoteServerConnect(hclient, fsPeladen, fsPort, FSFTP) : ftpConnect();
 
-  if (!res) {
-    LOG_WRN("Unable to connect to %s server", fsUse ? "HTTPS" : "FTP");
+  if (!hasilOperasi) {
+    LOG_WRN("Unable to connect to %s server", fsGunakan ? "HTTPS" : "FTP");
     return false;
   }
-  res = false;
-  const int saveRefreshVal = refreshVal;
-  refreshVal = 1;
-  File root = STORAGE.open(fileOrFolder);
-  if (!root.isDirectory()) {
-    // Upload a single file 
-    char fsSaveName[FILE_NAME_LEN];
-    strcpy(fsSaveName, root.path());
-    if (getFolderName(root.path())) res = fsUse ? hfsStoreFile(root) : ftpStoreFile(root); 
+  hasilOperasi = false;
+  const int simpanDataSegarkanNilaiSingkat = segarkanNilaiSingkat;
+  segarkanNilaiSingkat = 1;
+  File akar = STORAGE.open(berkasOrDirektoriBerkas);
+  if (!akar.isDirectory()) {
+    // Unggah satu berkas 
+    char fsSimpanDataNama[FILE_NAME_LEN];
+    strcpy(fsSimpanDataNama, akar.path());
+    if (getFolderName(akar.path())) hasilOperasi = fsGunakan ? hfsStoreFile(akar) : ftpStoreFile(akar); 
 #ifdef ISCAM
-    // upload corresponding csv and srt files if exist
-    if (res) {
-      changeExtension(fsSaveName, CSV_EXT);
-      if (STORAGE.exists(fsSaveName)) {
-        File csv = STORAGE.open(fsSaveName);
-        res = fsUse ? hfsStoreFile(csv) : ftpStoreFile(csv);
+    // upload berkas ssv dan srt yang berhubungan bila ada
+    if (hasilOperasi) {
+      changeExtension(fsSimpanDataNama, CSV_EXT);
+      if (STORAGE.exists(fsSimpanDataNama)) {
+        File csv = STORAGE.open(fsSimpanDataNama);
+        hasilOperasi = fsGunakan ? hfsStoreFile(csv) : ftpStoreFile(csv);
         csv.close();
       }
-      changeExtension(fsSaveName, SRT_EXT);
-      if (STORAGE.exists(fsSaveName)) {
-        File srt = STORAGE.open(fsSaveName);
-        res = fsUse ? hfsStoreFile(srt) : ftpStoreFile(srt);
+      changeExtension(fsSimpanDataNama, SRT_EXT);
+      if (STORAGE.exists(fsSimpanDataNama)) {
+        File srt = STORAGE.open(fsSimpanDataNama);
+        hasilOperasi = fsGunakan ? hfsStoreFile(srt) : ftpStoreFile(srt);
         srt.close();
       }
     }
-    if (!res) LOG_WRN("Failed to upload: %s", fsSaveName);
+    if (!hasilOperasi) LOG_WRN("Failed to upload: %s", fsSimpanDataNama);
 #endif
   } else {  
-    // Upload a whole folder, file by file
-    LOG_INF("Uploading folder: %s", root.name()); 
-    strncpy(folderPath, root.name(), FILE_NAME_LEN - 1);
-    res = fsUse ? true : ftpCreateFolder(root.name());
-    if (res) {
-      File fh = root.openNextFile();
+    // Unggah seluruh folder, berkas menurut berkas
+    LOG_INF("Uploading folder: %s", akar.name()); 
+    strncpy(jalurDirektoriBerkas, akar.name(), FILE_NAME_LEN - 1);
+    hasilOperasi = fsGunakan ? true : ftpCreateFolder(akar.name());
+    if (hasilOperasi) {
+      File fh = akar.openNextFile();
       while (fh) {
-        res = fsUse ? hfsStoreFile(fh) : ftpStoreFile(fh);
-        if (!res) break; // abandon rest of files
+        hasilOperasi = fsGunakan ? hfsStoreFile(fh) : ftpStoreFile(fh);
+        if (!hasilOperasi) break; // abaikan berkas lainnya
         fh.close();
-        fh = root.openNextFile();
+        fh = akar.openNextFile();
       }
       if (fh) fh.close();
     }
   }
-  refreshVal = saveRefreshVal;
-  root.close();
-  fsUse ? remoteServerClose(hclient) : ftpDisconnect(); 
-  return res;
+  segarkanNilaiSingkat = simpanDataSegarkanNilaiSingkat;
+  akar.close();
+  fsGunakan ? remoteServerClose(hclient) : ftpDisconnect(); 
+  return hasilOperasi;
 }
 
 static void fileServerTask(void* parameter) {
-  // process an FTP or HTTPS request
+  // proses permintaan FTP atau HTTPS
 #ifdef ISCAM
-  doPlayback = false; // close any current playback
+  jalankanPemutaran = false; // tutup pemutaran kini
 #endif
-  fsChunk = psramFound() ? (byte*)ps_malloc(CHUNKSIZE) : (byte*)malloc(CHUNKSIZE); 
-  if (strlen(storedPathName) >= 2) {
-    File root = STORAGE.open(storedPathName);
-    if (!root) LOG_WRN("Failed to open: %s", storedPathName);
+  fsPotongan = psramFound() ? (byte*)ps_malloc(CHUNKSIZE) : (byte*)malloc(CHUNKSIZE); 
+  if (strlen(storedJalurNama) >= 2) {
+    File akar = STORAGE.open(storedJalurNama);
+    if (!akar) LOG_WRN("Failed to open: %s", storedJalurNama);
     else { 
-      bool res = uploadFolderOrFileFs(storedPathName);
-      if (res && deleteAfter) deleteFolderOrFile(storedPathName);
+      bool hasilOperasi = uploadFolderOrFileFs(storedJalurNama);
+      if (hasilOperasi && hapusSetelah) deleteFolderOrFile(storedJalurNama);
     }
-  } else LOG_VRB("Root or null is not allowed %s", storedPathName);  
-  uploadInProgress = false;
-  free(fsChunk);
-  fsHandle = NULL;
+  } else LOG_VRB("Root or null is not allowed %s", storedJalurNama);  
+  unggahMasukKemajuan = false;
+  free(fsPotongan);
+  fsPegangan = NULL;
   vTaskDelete(NULL);
 }
 
-bool fsStartTransfer(const char* fileFolder) {
-  // called from other functions to commence transfer of file or folder to file server
-  setFolderName(fileFolder, storedPathName, sizeof(storedPathName));
-  if (!uploadInProgress) {
-    uploadInProgress = true;
-    if (fsHandle == NULL) xTaskCreateWithCaps(&fileServerTask, "fileServerTask", FS_STACK_SIZE, NULL, FTP_PRI, &fsHandle, STACK_MEM);    
+bool fsStartTransfer(const char* direktoriBerkasBerkas) {
+  // dipanggil dari fungsi lain untuk memulai transfer berkas atau folder ke server berkas
+  setFolderName(direktoriBerkasBerkas, storedJalurNama, sizeof(storedJalurNama));
+  if (!unggahMasukKemajuan) {
+    unggahMasukKemajuan = true;
+    if (fsPegangan == NULL) xTaskCreateWithCaps(&fileServerTask, "fileServerTask", FS_STACK_SIZE, NULL, FTP_PRI, &fsPegangan, STACK_MEM);    
     debugMemory("fsStartTransfer");
     return true;
-  } else LOG_WRN("Unable to transfer %s as another transfer in progress", storedPathName);
+  } else LOG_WRN("Unable to transfer %s as another transfer in progress", storedJalurNama);
   return false;
 }
 
 void prepUpload() {
-  LOG_INF("File uploads will use %s server", fsUse ? "HTTPS" : "FTP");
+  LOG_INF("File uploads will use %s server", fsGunakan ? "HTTPS" : "FTP");
 }
 #endif

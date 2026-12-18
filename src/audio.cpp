@@ -1,28 +1,13 @@
-//
-// Handle microphone input, and speaker output via amp.
-// The microphone input, and the output to amplifier, each make use of a
-// separate I2S peripheral in the ESP32 or ESP32S3.
-// I2S and PDM microphones are supported.
-// I2S amplifiers are supported.
-//
-// If using I2S mic and I2S amp, then the following pins should be set to same shared values:
-// - micSckPin = mampBckIo
-// - micSWsPin = mampSwsIo
-// PDM mic must use separate pins to I2S amp
-//
-// A browser microphone and on a PC or phone can be used:
-// - for VoiceChanger app, this is used instead of local mic
-//   - need to press PC Mic button before selecting an action
-// - for MJPEG2SD app, this is passed thru to speaker, independent of local mic
-//   - need to enable use amp and pins in Config / Peripherals for Start Mic button to be available on web page
-//   - browser mic should only be activated when need to speak
-// Windows needs to allow microphone use in Microphone Privacy Settings
-// In Microphone Properties / Advanced, check bit depth and sample rate (normally 16 bit 48kHz)
-// Chrome needs to allow access to mic from insecure (http) site:
-// Go to : chrome://flags/#unsafely-treat-insecure-origin-as-secure
-// Enter app URL in box: http://<app_ip_address>
-//
-// s60sc 2024
+/*
+Gunakan periferal I2S untuk masukan mikrofon dan keluaran penguat.
+Mikrofon I2S dan penguat dapat berbagi pewaktu. Samakan micSckPin dengan
+mampBckIo dan micSWsPin dengan mampSwsIo. Mikrofon PDM memakai pin terpisah.
+Untuk interkom, aktifkan penguat dan petakan pin di pengaturan audio.
+Izinkan mikrofon melalui sistem operasi dan peramban. Aktifkan hanya saat
+berbicara. Gunakan HTTPS agar peramban dapat mengakses mikrofon.
+
+s60sc 2024
+*/
 
 #include "appGlobals.h"
 
@@ -32,59 +17,59 @@
 I2SClass I2Spdm;
 I2SClass I2Sstd;
 
-// On ESP32, only I2S1 available with camera
+// Pada ESP32, hanya I2S1 tersedia dengan kamera
 i2s_port_t MIC_CHAN = I2S_NUM_1;
 i2s_port_t AMP_CHAN = I2S_NUM_0;
 
-static bool micUse = false; // esp mic available
-bool micRem = false; // use browser mic (depends on app)
-static bool ampUse = false; // whether esp amp / speaker available
-bool spkrRem = false; // use browser speaker
-std::atomic<bool> stopAudio = false;
-static bool micRecording = false;
+static bool gunakanMic = false; // esp mic tersedia
+bool sisaMic = false; // gunakan browser mic (pen tergantung pada aplikasi)
+static bool ampGunakan = false; // apakah ep amp / speaker tersedia
+bool spkrSisa = false; // gunakan speaker peramban
+std::atomic<bool> berhentiAudio = false;
+static bool perekamanMic = false;
 
-// I2S devices
-bool I2Smic; // true if I2S, false if PDM
-// I2S SCK and I2S BCLK can share same pin
-// I2S WS and I2S LRCLK can share same pin
+// Perangkat I2S
+bool I2Smic; // benar jika I2S, salah jika PDM
+// I2S SCK dan I2 SCLK dapat berbagi pin yang sama
+// I2S WS dan I2 S LRCLK dapat berbagi pin yang sama
 
-// I2S external Microphone pins
-// INMP441 I2S microphone pinout, connect L/R to GND for left channel
-// MP34DT01 PDM microphone pinout, connect SEL to GND for left channel
+// I2S eksternal Microphone pin
+// INMP441 I2S microphone pinout, kontect L/R ke GND untuk kanal kiri
+// MP34DT01 pinout mikrofon PDM, hubungkan SEL ke GND untuk kanal kiri
 int micSckPin = -1; // I2S SCK
 int micSWsPin = -1; // I2S WS, PDM CLK
 int micSdPin = -1;  // I2S SD, PDM DAT
 
-// I2S Amplifier pins
+// Pin penguat I2S
 // MAX98357A 
-// SD leave as mono (unconnected)
-// Gain: 100k to GND works, not direct to GND. Unconnected is 9 dB
-// Use 5V power supply
-int mampBckIo = -1; // I2S BCLK or SCK
-int mampSwsIo = -1;  // I2S LRCLK or WS
+// SD tinggalkan sebagai mono (tak terhubung)
+// Gain: 100k ke GND bekerja, tidak langsung ke GNC. Tidak terhubung adalah 9 dB
+// Gunakan 5V power supply
+int mampBckIo = -1; // I2S BCLK atau SCK
+int mampSwsIo = -1;  // I2S LRCLK atau WS
 int mampSdIo = -1;   // I2S DIN
 
-int ampTimeout = 1000; // ms for amp write abandoned if no output
-uint32_t SAMPLE_RATE = 16000;  // audio rate in Hz
-int micGain = 0;  // microphone gain 0 is off 
-int8_t ampVol = 0; // amplifier volume factor 0 is off
+int ampBatasWaktu = 1000; // ms untuk amp tulis diabaikan jika tidak ada keluaran
+uint32_t SAMPLE_RATE = 16000;  // laju audio dalam Hz
+int penguatanMic = 0;  // microphone gain 0 mati 
+int8_t ampVolume = 0; // amplifier faktor volume 0 mati
 
-TaskHandle_t audioHandle = NULL;
+TaskHandle_t peganganAudio = NULL;
 
-static int totalSamples = 0;
+static int sampelTotalTotal = 0;
 static const uint8_t sampleWidth = sizeof(int16_t);
-const size_t sampleBytes = DMA_BUFF_LEN * sampleWidth;
-int16_t* sampleBuffer = NULL;
-static uint8_t* wsBuffer = NULL;
-static size_t wsBufferLen = 0;
+const size_t bitaSampel = DMA_BUFF_LEN * sampleWidth;
+int16_t* penyanggaSampel = NULL;
+static uint8_t* wsPenyangga = NULL;
+static size_t wsPenyanggaPanjang = 0;
 
-// Event-driven wait semaphore to replace fixed delay polling for browser mic input
-static SemaphoreHandle_t wsAudioReadySemaphore = NULL;
+// Event-driven tunggu semaphore untuk menggantikan jajak pendapat yang tetap untuk masukan mic peramban
+static SemaphoreHandle_t wsAudioSiapSemafor = NULL;
 
-uint8_t* audioBuffer = NULL; // mic input streamed to NVR or RTSP
-size_t audioBytes = 0; 
+uint8_t* penyanggaAudio = NULL; // masukan mic distreamir ke NVR atau RTSP
+size_t bitaAudio = 0; 
 
-static const char* micLabels[2] = {"PDM", "I2S"};
+static const char* daftarLabelMic[2] = {"PDM", "I2S"};
 
 #ifdef CONFIG_IDF_TARGET_ESP32S3
 #define psramMax (ONEMEG * 6)
@@ -92,63 +77,63 @@ static const char* micLabels[2] = {"PDM", "I2S"};
 #define psramMax (ONEMEG * 2)
 #endif
 #ifdef ISCAM
-bool AudActive = false; // whether to show audio features
-static File wavFile;
+bool AudActive = false; // apakah menampilkan fitur audio
+static File wavBerkas;
 #endif
 #ifdef ISVC
-uint8_t* recAudioBuffer = NULL;
-size_t recAudioBytes = 0; 
+uint8_t* recAudioPenyangga = NULL;
+size_t recAudioBita = 0; 
 #endif
-static uint8_t wavHeader[WAV_HDR_LEN] = { // WAV header template
+static uint8_t wavKepala[WAV_HDR_LEN] = { // Templat header WAV
   0x52, 0x49, 0x46, 0x46, 0x00, 0x00, 0x00, 0x00, 0x57, 0x41, 0x56, 0x45, 0x66, 0x6D, 0x74, 0x20,
   0x10, 0x00, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x11, 0x2B, 0x00, 0x00, 0x11, 0x2B, 0x00, 0x00,
   0x02, 0x00, 0x10, 0x00, 0x64, 0x61, 0x74, 0x61, 0x00, 0x00, 0x00, 0x00,
 };
 
 void applyVolume() {
-  // determine required volume setting
-  int8_t adjVol = ampVol * 2; // use web page setting
+  // menentukan pengaturan volume yang diperlukan
+  int8_t penyesuaianVolume = ampVolume * 2; // gunakan pengaturan halaman web
 #ifdef ISVC
-  adjVol = checkPotVol(adjVol);  // use potentiometer setting if available
+  penyesuaianVolume = checkPotVol(penyesuaianVolume);  // gunakan pengaturan protentiometer bila tersedia
 #endif
-  if (adjVol) {
-    // increase or reduce volume, 6 is unity eg midpoint of pot / web slider
-    adjVol = adjVol > 5 ? adjVol - 5 : adjVol - 7; 
-    // apply volume control to samples
+  if (penyesuaianVolume) {
+    // meningkatkan atau mengurangi volume, 6 adalah kesatuan eg titik tengah pot / slider web
+    penyesuaianVolume = penyesuaianVolume > 5 ? penyesuaianVolume - 5 : penyesuaianVolume - 7; 
+    // gunakan kontrol volume ke sampel
     for (int i = 0; i < DMA_BUFF_LEN; i++) {   
-      // apply volume control 
-      sampleBuffer[i] = adjVol < 0 ? sampleBuffer[i] / abs(adjVol) : constrain((int32_t)sampleBuffer[i] * adjVol, SHRT_MIN, SHRT_MAX);
+      // gunakan kontrol volume 
+      penyanggaSampel[i] = penyesuaianVolume < 0 ? penyanggaSampel[i] / abs(penyesuaianVolume) : constrain((int32_t)penyanggaSampel[i] * penyesuaianVolume, SHRT_MIN, SHRT_MAX);
     }
-  } // else turn off volume
+  } // matikan volume lain
 }
 
 static bool setupMic() {
-  bool res;
+  bool hasilOperasi;
   if (micSckPin < 0 && I2Smic) {
     LOG_WRN("Switching to PDM mic setup as I2S SCK pin not defined");
     I2Smic = false;
     updateConfigVect("mtype", "0");
   }
   if (I2Smic) {
-    // I2S mic and I2S amp can share same I2S channel
+    // Mik I2S dan I2 S amp dapat berbagi kanal I2SA yang sama
     I2Sstd.setPins(micSckPin, micSWsPin, mampSdIo, micSdPin, -1); // BCLK/SCK, LRCLK/WS, SDOUT, SDIN, MCLK
-    res = I2Sstd.begin(I2S_MODE_STD, SAMPLE_RATE, I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_MONO, I2S_STD_SLOT_LEFT);
+    hasilOperasi = I2Sstd.begin(I2S_MODE_STD, SAMPLE_RATE, I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_MONO, I2S_STD_SLOT_LEFT);
   } else {
-    // PDM mic needs separate channel to I2S
+    // Mic PDM perlu saluran terpisah ke I2S
     I2Spdm.setPinsPdmRx(micSWsPin, micSdPin);
-    res = I2Spdm.begin(I2S_MODE_PDM_RX, SAMPLE_RATE, I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_MONO, I2S_STD_SLOT_LEFT);
+    hasilOperasi = I2Spdm.begin(I2S_MODE_PDM_RX, SAMPLE_RATE, I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_MONO, I2S_STD_SLOT_LEFT);
   }
-  return res;
+  return hasilOperasi;
 }
 
 static bool setupAmp() {
-  bool res = true;
-  if (!micUse || !I2Smic) {
-    // if not already started by setupMic()
+  bool hasilOperasi = true;
+  if (!gunakanMic || !I2Smic) {
+    // Jika belum dijalankan oleh setupMic()
     I2Sstd.setPins(mampBckIo, mampSwsIo, mampSdIo, -1, -1); // BCLK/SCK, LRCLK/WS, SDOUT, SDIN, MCLK
-    res = I2Sstd.begin(I2S_MODE_STD, SAMPLE_RATE, I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_MONO, I2S_STD_SLOT_LEFT);
-  } // already started by setupMic()
-  return res;
+    hasilOperasi = I2Sstd.begin(I2S_MODE_STD, SAMPLE_RATE, I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_MONO, I2S_STD_SLOT_LEFT);
+  } // Sudah dijalankan oleh setupMic()
+  return hasilOperasi;
 }
 
 void closeI2S() {
@@ -156,51 +141,51 @@ void closeI2S() {
   I2Spdm.end();
 }
 
-static void applyMicGain(size_t bytesRead) {
-  // change esp mic gain by required factor using integer math
-  int samples = bytesRead / sampleWidth;
-  int gainSteps = micGain - MIC_GAIN_CENTER;
-  if (gainSteps == 0 || samples <= 0) return;
+static void applyMicGain(size_t bitaBaca) {
+  // ubah mik esp mendapatkan dengan faktor yang diperlukan menggunakan matematika integer
+  int sampelTotal = bitaBaca / sampleWidth;
+  int penguatanLangkah = penguatanMic - MIC_GAIN_CENTER;
+  if (penguatanLangkah == 0 || sampelTotal <= 0) return;
 
-  if (gainSteps > 0) {
-    // multiply by (1 << gainSteps), but guard against huge shifts
-    int shift = gainSteps;
-    if (shift > 8) shift = 8; // limit maximum amplification (adjust as appropriate)
-    for (int i = 0; i < samples; i++) {
-      int32_t v = (int32_t)sampleBuffer[i] * (1 << shift);
-      sampleBuffer[i] = (int16_t)constrain(v, SHRT_MIN, SHRT_MAX);
+  if (penguatanLangkah > 0) {
+    // Kalikan dengan satu yang digeser ke kiri sesuai penguatan. Batasi besar pergeseran.
+    int shift = penguatanLangkah;
+    if (shift > 8) shift = 8; // batasi amplification maksimum (adjust sebagai sesuai)
+    for (int i = 0; i < sampelTotal; i++) {
+      int32_t v = (int32_t)penyanggaSampel[i] * (1 << shift);
+      penyanggaSampel[i] = (int16_t)constrain(v, SHRT_MIN, SHRT_MAX);
     }
   } else {
     // negative steps -> divide
-    int rshift = -gainSteps;
+    int rshift = -penguatanLangkah;
     if (rshift > 8) rshift = 8;
-    for (int i = 0; i < samples; i++) {
-      sampleBuffer[i] = (int16_t)((int32_t)sampleBuffer[i] >> rshift);
+    for (int i = 0; i < sampelTotal; i++) {
+      penyanggaSampel[i] = (int16_t)((int32_t)penyanggaSampel[i] >> rshift);
     }
   }
 }
 
 static size_t espMicInput() {
-  // read esp mic
-  size_t bytesRead = 0;
-  if (micUse) {
-    bytesRead = I2Smic ? I2Sstd.readBytes((char*)sampleBuffer, sampleBytes) : I2Spdm.readBytes((char*)sampleBuffer, sampleBytes);
-    applyMicGain(bytesRead);
+  // baca esp mic
+  size_t bitaBaca = 0;
+  if (gunakanMic) {
+    bitaBaca = I2Smic ? I2Sstd.readBytes((char*)penyanggaSampel, bitaSampel) : I2Spdm.readBytes((char*)penyanggaSampel, bitaSampel);
+    applyMicGain(bitaBaca);
   }
-  return bytesRead;
+  return bitaBaca;
 }
 
 size_t updateWavHeader() {
-  // update wav header
-  uint32_t dataBytes = (uint32_t)totalSamples * (uint32_t)sampleWidth;
-  uint32_t wavFileSize = dataBytes ? dataBytes + WAV_HDR_LEN - 8 : 0; // wav file size excluding chunk header
-  memcpy(wavHeader+4, &wavFileSize, 4);
-  memcpy(wavHeader+24, &SAMPLE_RATE, 4); // sample rate
-  uint32_t byteRate = SAMPLE_RATE * sampleWidth; // byte rate (SampleRate * NumChannels * BitsPerSample/8)
-  memcpy(wavHeader+28, &byteRate, 4); 
-  memcpy(wavHeader+WAV_HDR_LEN-4, &dataBytes, 4); // wav data size
-  if (audioBuffer) memcpy(audioBuffer, wavHeader, WAV_HDR_LEN);
-  return dataBytes;
+  // perbarui header wav
+  uint32_t bitaData = (uint32_t)sampelTotalTotal * (uint32_t)sampleWidth;
+  uint32_t wavBerkasUkuranData = bitaData ? bitaData + WAV_HDR_LEN - 8 : 0; // ukuran berkas wav tidak termasuk header potongan
+  memcpy(wavKepala+4, &wavBerkasUkuranData, 4);
+  memcpy(wavKepala+24, &SAMPLE_RATE, 4); // Laju cuplikan
+  uint32_t bitaTunggalLaju = SAMPLE_RATE * sampleWidth; // Laju byte (SmampleRate * NumCnels * BitsPerSample/8)
+  memcpy(wavKepala+28, &bitaTunggalLaju, 4); 
+  memcpy(wavKepala+WAV_HDR_LEN-4, &bitaData, 4); // ukuran data wav
+  if (penyanggaAudio) memcpy(penyanggaAudio, wavKepala, WAV_HDR_LEN);
+  return bitaData;
 }
 
 /*********************************************************************/
@@ -208,134 +193,134 @@ size_t updateWavHeader() {
 #ifdef ISVC
 
 static size_t micInput() {
-  // get input from browser mic or else esp mic
-  size_t bytesRead = (micRem) ? wsBufferLen : espMicInput();
-  if (bytesRead && micRem) {
-    // double buffer browser mic input
-    size_t copyLen = bytesRead;
-    if (copyLen > MAX_PAYLOAD_LEN) copyLen = MAX_PAYLOAD_LEN;
-    memcpy(sampleBuffer, wsBuffer, copyLen);
-    wsBufferLen = 0;
-    applyMicGain(copyLen);
-  } else if (micRem) {
-    // Event-driven wait for browser mic data, replacing fixed delay
-    if (wsAudioReadySemaphore != NULL) {
-      xSemaphoreTake(wsAudioReadySemaphore, pdMS_TO_TICKS(20));
+  // mendapatkan masukan dari browser mic atau esp mic
+  size_t bitaBaca = (sisaMic) ? wsPenyanggaPanjang : espMicInput();
+  if (bitaBaca && sisaMic) {
+    // masukan peramban mikrofon ganda
+    size_t salinPanjang = bitaBaca;
+    if (salinPanjang > MAX_PAYLOAD_LEN) salinPanjang = MAX_PAYLOAD_LEN;
+    memcpy(penyanggaSampel, wsPenyangga, salinPanjang);
+    wsPenyanggaPanjang = 0;
+    applyMicGain(salinPanjang);
+  } else if (sisaMic) {
+    // Didorong-maltal menunggu data mic peramban, menggantikan penundaan yang tetap
+    if (wsAudioSiapSemafor != NULL) {
+      xSemaphoreTake(wsAudioSiapSemafor, pdMS_TO_TICKS(20));
     } else {
-      delay(20); // Safe fallback
+      delay(20); // Mundur dengan aman
     }
-    // Re-evaluate after wait
-    bytesRead = wsBufferLen;
-    if (bytesRead) {
-      size_t copyLen = bytesRead > MAX_PAYLOAD_LEN ? MAX_PAYLOAD_LEN : bytesRead;
-      memcpy(sampleBuffer, wsBuffer, copyLen);
-      wsBufferLen = 0;
-      applyMicGain(copyLen);
-    }
-  }
-  return bytesRead;
-}
-
-void browserMicInput(uint8_t* wsMsg, size_t wsMsgLen) {
-  // input from browser mic via websocket
-  if (!micRem || wsMsgLen == 0 || wsMsgLen > MAX_PAYLOAD_LEN) return;
-  if (wsBufferLen == 0) {
-    // copy browser mic input into sampleBuffer for amp
-    memcpy(wsBuffer, wsMsg, wsMsgLen);
-    wsBufferLen = wsMsgLen;
-    // Wake up the audio task waiting for browser mic data
-    if (wsAudioReadySemaphore != NULL) {
-      // Note: If this function is ever called from an ISR, use xSemaphoreGiveFromISR instead
-      xSemaphoreGive(wsAudioReadySemaphore);
+    // Evaluasi ulang setelah menunggu
+    bitaBaca = wsPenyanggaPanjang;
+    if (bitaBaca) {
+      size_t salinPanjang = bitaBaca > MAX_PAYLOAD_LEN ? MAX_PAYLOAD_LEN : bitaBaca;
+      memcpy(penyanggaSampel, wsPenyangga, salinPanjang);
+      wsPenyanggaPanjang = 0;
+      applyMicGain(salinPanjang);
     }
   }
+  return bitaBaca;
 }
 
-static void ampOutput(size_t bytesRead = sampleBytes) {
-  // output to amplifier, apply required filtering and volume
+void browserMicInput(uint8_t* wsPesan, size_t wsPesanPanjang) {
+  // masukan dari peramban mic melalui websocket
+  if (!sisaMic || wsPesanPanjang == 0 || wsPesanPanjang > MAX_PAYLOAD_LEN) return;
+  if (wsPenyanggaPanjang == 0) {
+    // salin masukan peramban mic ke penyanggaSampel untuk amp
+    memcpy(wsPenyangga, wsPesan, wsPesanPanjang);
+    wsPenyanggaPanjang = wsPesanPanjang;
+    // Bangunkan tugas audio yang menunggu data mikrofon peramban
+    if (wsAudioSiapSemafor != NULL) {
+      // Catatan: Jika fungsi ini pernah dipanggil dari ISR, gunakan xSemaphoreGiveFrithISR saja
+      xSemaphoreGive(wsAudioSiapSemafor);
+    }
+  }
+}
+
+static void ampOutput(size_t bitaBaca = bitaSampel) {
+  // keluaran ke amplifier, aplikasikan penyaringan dan volume yang diperlukan
   applyFilters();
-  if (spkrRem) wsAsyncSendBinary((uint8_t*)sampleBuffer, bytesRead); // browser speaker
-  else if (ampUse) I2Sstd.write((uint8_t*)sampleBuffer, bytesRead); // esp amp speaker
-  if (!audioBytes && audioBuffer) {
-    // fill audio buffer to send to RTSP
-    memcpy(audioBuffer, sampleBuffer, bytesRead);
-    audioBytes = bytesRead;
+  if (spkrSisa) wsAsyncSendBinary((uint8_t*)penyanggaSampel, bitaBaca); // speaker peramban
+  else if (ampGunakan) I2Sstd.write((uint8_t*)penyanggaSampel, bitaBaca); // ep amp speaker
+  if (!bitaAudio && penyanggaAudio) {
+    // isi buffer audio untuk dikirim ke RTSP
+    memcpy(penyanggaAudio, penyanggaSampel, bitaBaca);
+    bitaAudio = bitaBaca;
   }
-  displayAudioLed(sampleBuffer[0]);
+  displayAudioLed(penyanggaSampel[0]);
 }
 
 static void passThru() {
-  // play buffer from mic direct to amp
-  size_t bytesRead = micInput();
-  if (bytesRead) ampOutput(bytesRead);
+  // putar buffer dari mic langsung ke amp
+  size_t bitaBaca = micInput();
+  if (bitaBaca) ampOutput(bitaBaca);
 }
 
 static void makeRecording() {
   if (psramFound()) {
     LOG_INF("Recording ...");
-    recAudioBytes = WAV_HDR_LEN; // leave space for wave header
-    wsBufferLen = 0;
-    while (recAudioBytes < psramMax) {
-      size_t bytesRead = micInput();
-      if (bytesRead) {
-        // prevent overflow recAudioBuffer
-        size_t remaining = psramMax - recAudioBytes;
-        size_t toCopy = bytesRead <= remaining ? bytesRead : remaining;
-        memcpy(recAudioBuffer + recAudioBytes, sampleBuffer, toCopy);
-        recAudioBytes += toCopy;
-        if (toCopy < bytesRead) {
+    recAudioBita = WAV_HDR_LEN; // tinggalkan spasi untuk header gelombang
+    wsPenyanggaPanjang = 0;
+    while (recAudioBita < psramMax) {
+      size_t bitaBaca = micInput();
+      if (bitaBaca) {
+        // mencegah overflow recaAudioBuffer
+        size_t tersisa = psramMax - recAudioBita;
+        size_t keSalin = bitaBaca <= tersisa ? bitaBaca : tersisa;
+        memcpy(recAudioPenyangga + recAudioBita, penyanggaSampel, keSalin);
+        recAudioBita += keSalin;
+        if (keSalin < bitaBaca) {
           LOG_WRN("PSRAM full while recording, truncating");
           break;
         }
       }
-      if (stopAudio.load(std::memory_order_relaxed)) break;
-    } // psram full
-    bool stopped = stopAudio.load(std::memory_order_relaxed);
+      if (berhentiAudio.load(std::memory_order_relaxed)) break;
+    } // psram penuh
+    bool dihentikan = berhentiAudio.load(std::memory_order_relaxed);
     wsAsyncSendText("#R1"); 
-    totalSamples = (recAudioBytes  - WAV_HDR_LEN) / sampleWidth;
-    LOG_INF("%s recording of %d samples", stopped ? "Stopped" : "Finished",  totalSamples);
-    stopAudio.store(true, std::memory_order_relaxed);
+    sampelTotalTotal = (recAudioBita  - WAV_HDR_LEN) / sampleWidth;
+    LOG_INF("%s recording of %d samples", dihentikan ? "Stopped" : "Finished",  sampelTotalTotal);
+    berhentiAudio.store(true, std::memory_order_relaxed);
   } else LOG_WRN("PSRAM needed to record and play");
 }
 
 static void playRecording() {
-  if (psramFound() && recAudioBuffer) {
-    LOG_INF("Playing %d samples, initial volume: %d", totalSamples, ampVol); 
-    for (int i = WAV_HDR_LEN; i < totalSamples * sampleWidth; i += sampleBytes) { 
-      memcpy(sampleBuffer, recAudioBuffer+i, sampleBytes);
+  if (psramFound() && recAudioPenyangga) {
+    LOG_INF("Playing %d samples, initial volume: %d", sampelTotalTotal, ampVolume); 
+    for (int i = WAV_HDR_LEN; i < sampelTotalTotal * sampleWidth; i += bitaSampel) { 
+      memcpy(penyanggaSampel, recAudioPenyangga+i, bitaSampel);
       ampOutput();
-      if (stopAudio.load(std::memory_order_relaxed)) break;
+      if (berhentiAudio.load(std::memory_order_relaxed)) break;
     }
-    bool stopped = stopAudio.load(std::memory_order_relaxed);
+    bool dihentikan = berhentiAudio.load(std::memory_order_relaxed);
     wsAsyncSendText("#P1"); 
-    LOG_INF("%s playing of %d samples", stopped ? "Stopped" : "Finished", totalSamples);
-    stopAudio.store(true, std::memory_order_relaxed);
+    LOG_INF("%s playing of %d samples", dihentikan ? "Stopped" : "Finished", sampelTotalTotal);
+    berhentiAudio.store(true, std::memory_order_relaxed);
   } else LOG_WRN("PSRAM needed to record and play");
 }
 
 static void VCactions() {
-  // action user request
-  stopAudio.store(false, std::memory_order_relaxed);
+  // permintaan pengguna aksi
+  berhentiAudio.store(false, std::memory_order_relaxed);
   closeI2S();
   prepAudio();
   setupFilters();
 
-  // enum audioAction defined in appGlobals.h
+  // Enumerasi audioAction ada di appGlobals.h
   switch (THIS_ACTION.load(std::memory_order_relaxed)) {
     case RECORD_ACTION:
-      if (micRem) wsAsyncSendText("#M1");
-      if (micUse || micRem) makeRecording();
+      if (sisaMic) wsAsyncSendText("#M1");
+      if (gunakanMic || sisaMic) makeRecording();
     break;
     case PLAY_ACTION:
-      // continues till stopped
-      if (ampUse || spkrRem || rtspAudio) playRecording(); // play previous recording
+      // terus sampai berhenti
+      if (ampGunakan || spkrSisa || audioRtsp) playRecording(); // putar rekaman sebelumnya
     break;
     case PASS_ACTION:
-      if (ampUse || spkrRem || rtspAudio) {
-        if (micRem) wsAsyncSendText("#M1");
+      if (ampGunakan || spkrSisa || audioRtsp) {
+        if (sisaMic) wsAsyncSendText("#M1");
         LOG_INF("Passthru started");
-        wsBufferLen = 0;
-        while (!stopAudio.load(std::memory_order_relaxed)) passThru();
+        wsPenyanggaPanjang = 0;
+        while (!berhentiAudio.load(std::memory_order_relaxed)) passThru();
         LOG_INF("Passthru stopped"); 
       }
     break;
@@ -352,87 +337,87 @@ static void VCactions() {
 
 #ifdef ISCAM
 
-void browserMicInput(uint8_t* wsMsg, size_t wsMsgLen) {
-  // input from browser mic via websocket, send to esp amp
-  if (!micRem || wsMsgLen == 0 || wsMsgLen > MAX_PAYLOAD_LEN) return;
-  if (wsBufferLen == 0) {
-    size_t copyLen = wsMsgLen <= MAX_PAYLOAD_LEN ? wsMsgLen : MAX_PAYLOAD_LEN;
-    memcpy(wsBuffer, wsMsg, copyLen);
-    int8_t adjVol = ampVol * 2; // use web page setting
-    if (adjVol) {
-      // increase or reduce volume, 6 is unity eg midpoint of web slider
-      adjVol = adjVol > 5 ? adjVol - 5 : adjVol - 7; 
-      // apply volume control to samples
-      int16_t* wsPtr = (int16_t*) wsBuffer;
-      for (int i = 0; i < (int)(copyLen / sizeof(int16_t)); i++) {
-        // apply volume control 
-        wsPtr[i] = adjVol < 0 ? wsPtr[i] / abs(adjVol) : constrain((int32_t)wsPtr[i] * adjVol, SHRT_MIN, SHRT_MAX);
+void browserMicInput(uint8_t* wsPesan, size_t wsPesanPanjang) {
+  // masukan dari mic peramban melalui websocket, kirim ke ep
+  if (!sisaMic || wsPesanPanjang == 0 || wsPesanPanjang > MAX_PAYLOAD_LEN) return;
+  if (wsPenyanggaPanjang == 0) {
+    size_t salinPanjang = wsPesanPanjang <= MAX_PAYLOAD_LEN ? wsPesanPanjang : MAX_PAYLOAD_LEN;
+    memcpy(wsPenyangga, wsPesan, salinPanjang);
+    int8_t penyesuaianVolume = ampVolume * 2; // gunakan pengaturan halaman web
+    if (penyesuaianVolume) {
+      // peningkatan atau kurangi volume, 6 adalah titik tengah kesatuan dari slider web
+      penyesuaianVolume = penyesuaianVolume > 5 ? penyesuaianVolume - 5 : penyesuaianVolume - 7; 
+      // gunakan kontrol volume ke sampel
+      int16_t* wsPenunjuk = (int16_t*) wsPenyangga;
+      for (int i = 0; i < (int)(salinPanjang / sizeof(int16_t)); i++) {
+        // gunakan kontrol volume 
+        wsPenunjuk[i] = penyesuaianVolume < 0 ? wsPenunjuk[i] / abs(penyesuaianVolume) : constrain((int32_t)wsPenunjuk[i] * penyesuaianVolume, SHRT_MIN, SHRT_MAX);
       }
     }
-    I2Sstd.write(wsBuffer, copyLen);
-    wsBufferLen = 0;
+    I2Sstd.write(wsPenyangga, salinPanjang);
+    wsPenyanggaPanjang = 0;
   }
 }    
 
 void startAudioRecord() {
-  // called from openAvi() in mjpeg2sd.cpp
-  // start audio recording and write recorded audio to SD card as WAV file 
-  // combined into AVI file as PCM channel on FTP upload or browser download
-  // so can be read by media players
-  if (micUse && micGain) {
-      wavFile = STORAGE.open(WAVTEMP, FILE_WRITE);
-      wavFile.write(wavHeader, WAV_HDR_LEN); 
-      micRecording = true;
-      totalSamples = 0;
+  // Dipanggil oleh openAvi() dalam mjpeg2sd.cpp
+  // mulai rekaman audio dan tulis rekaman audio ke kartu SD sebagai berkas WAV 
+  // dikombinasikan ke berkas AVI sebagai saluran PCM di FTP upload atau peramban unduh
+  // sehingga dapat dibaca oleh media players
+  if (gunakanMic && penguatanMic) {
+      wavBerkas = STORAGE.open(WAVTEMP, FILE_WRITE);
+      wavBerkas.write(wavKepala, WAV_HDR_LEN); 
+      perekamanMic = true;
+      sampelTotalTotal = 0;
   } else {
-    micRecording = false;
+    perekamanMic = false;
     LOG_WRN("No ESP mic defined or mic is off");
   }
 }
 
-void finishAudioRecord(bool isValid) {
-  // called from closeAvi() in mjpeg2sd.cpp
-  if (micRecording) {
-    // finish a recording and save if valid
-    micRecording = false; 
-    if (isValid) {
-      size_t dataBytes = updateWavHeader();
-      wavFile.seek(0, SeekSet); // start of file
-      wavFile.write(wavHeader, WAV_HDR_LEN); // overwrite default header
-      wavFile.close();  
-      LOG_INF("Captured %d audio samples with gain factor %i", totalSamples, micGain - MIC_GAIN_CENTER);
-      LOG_INF("Saved %s to SD for %s", fmtSize(dataBytes + WAV_HDR_LEN), WAVTEMP);
+void finishAudioRecord(bool apakahValid) {
+  // Dipanggil oleh closeAvi() dalam mjpeg2sd.cpp
+  if (perekamanMic) {
+    // selesaikan rekaman dan simpan bila valid
+    perekamanMic = false; 
+    if (apakahValid) {
+      size_t bitaData = updateWavHeader();
+      wavBerkas.seek(0, SeekSet); // awal berkas
+      wavBerkas.write(wavKepala, WAV_HDR_LEN); // overwrite header baku
+      wavBerkas.close();  
+      LOG_INF("Captured %d audio samples with gain factor %i", sampelTotalTotal, penguatanMic - MIC_GAIN_CENTER);
+      LOG_INF("Saved %s to SD for %s", fmtSize(bitaData + WAV_HDR_LEN), WAVTEMP);
     }
   }
 }
 
 static void camActions() {
-  // apply esp mic input to required outputs
+  // terapkan masukan esp mic ke keluaran yang diperlukan
   while (true) {
-    size_t bytesRead = 0;
-    if (micRecording || !audioBytes || spkrRem) {
-      bytesRead = espMicInput(); // load sampleBuffer
+    size_t bitaBaca = 0;
+    if (perekamanMic || !bitaAudio || spkrSisa) {
+      bitaBaca = espMicInput(); // load penyanggaSampel
     }
     
-    if (bytesRead) {
-      if (micRecording) {
-        // record mic input to SD
-        wavFile.write((uint8_t*)sampleBuffer, bytesRead);
-        totalSamples += bytesRead / sampleWidth; 
+    if (bitaBaca) {
+      if (perekamanMic) {
+        // rekaman mic masukan ke SD
+        wavBerkas.write((uint8_t*)penyanggaSampel, bitaBaca);
+        sampelTotalTotal += bitaBaca / sampleWidth; 
       }
-      if (!audioBytes && audioBuffer) {
-        // fill audioBuffer to send to NVR
-        memcpy(audioBuffer, sampleBuffer, bytesRead);
-        audioBytes = bytesRead;
-        // Signal audioStream (in streamServer.cpp) that data is ready
-        if (audioReadySemaphore != NULL) {
-          xSemaphoreGive(audioReadySemaphore);
+      if (!bitaAudio && penyanggaAudio) {
+        // isi penyanggaAudio untuk dikirim ke NVR
+        memcpy(penyanggaAudio, penyanggaSampel, bitaBaca);
+        bitaAudio = bitaBaca;
+        // Beri tahu audioStream dalam streamServer.cpp bahwa data siap
+        if (audioSiapSemafor != NULL) {
+          xSemaphoreGive(audioSiapSemafor);
         }
       }
-      // intercom esp mic to browser speaker
-      if (spkrRem) wsAsyncSendBinary((uint8_t*)sampleBuffer, bytesRead);
+      // Interkom esp mic ke speaker peramban
+      if (spkrSisa) wsAsyncSendBinary((uint8_t*)penyanggaSampel, bitaBaca);
     } else {
-      // Minimal yield to prevent WDT reset and CPU starvation if I2S returns 0
+      // Hasil minimal untuk mencegah WDT mereset dan CPU kelaparan jika I2S kembali 0
       vTaskDelay(pdMS_TO_TICKS(1));
     }
   }
@@ -442,9 +427,9 @@ static void camActions() {
 
 /************************************************************************/
 
-void setI2Schan(int whichChan) {
-  // set I2S port for microphone, amp is opposite
-  if (whichChan) {
+void setI2Schan(int pilihanChan) {
+  // Pilih port I2S mikrofon. Penguat memakai port lainnya.
+  if (pilihanChan) {
     MIC_CHAN = I2S_NUM_1;
     AMP_CHAN = I2S_NUM_0;
   } else {
@@ -454,22 +439,22 @@ void setI2Schan(int whichChan) {
 }
 
 static void predefPins() {
-char audPin[3];
+char suaraPin[3];
 #if defined(I2S_SD)
-  sprintf(audPin, "%d", I2S_SD);
-  updateStatus("micSdPin", audPin);
-  sprintf(audPin, "%d", I2S_WS);
-  updateStatus("micSWsPin", audPin);
-  sprintf(audPin, "%d", I2S_SCK);
-  updateStatus("micSckPin", audPin);
+  sprintf(suaraPin, "%d", I2S_SD);
+  updateStatus("micSdPin", suaraPin);
+  sprintf(suaraPin, "%d", I2S_WS);
+  updateStatus("micSWsPin", suaraPin);
+  sprintf(suaraPin, "%d", I2S_SCK);
+  updateStatus("micSckPin", suaraPin);
 #endif
 #if defined(I2S_BCLK)
-  sprintf(audPin, "%d", I2S_BCLK);
-  updateStatus("mampBckIo", audPin);
-  sprintf(audPin, "%d", I2S_LRCLK);
-  updateStatus("mampSwsIo", audPin);
-  sprintf(audPin, "%d", I2S_DIN);
-  updateStatus("mampSdIo", audPin);
+  sprintf(suaraPin, "%d", I2S_BCLK);
+  updateStatus("mampBckIo", suaraPin);
+  sprintf(suaraPin, "%d", I2S_LRCLK);
+  updateStatus("mampSwsIo", suaraPin);
+  sprintf(suaraPin, "%d", I2S_DIN);
+  updateStatus("mampSdIo", suaraPin);
 #endif
 
   I2Smic = micSckPin == -1 ? false : true;
@@ -480,67 +465,67 @@ char audPin[3];
 }
 
 static void audioTask(void* parameter) {
-  // loops to service each requirement for audio processing
+  // loops ke layanan setiap persyaratan untuk pemrosesan audio
   while (true) {
     ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
 #ifdef ISCAM
-    camActions(); // runs constantly
+    camActions(); // berjalan terus-menerus
 #endif
 #ifdef ISVC
-    VCactions(); // runs once
+    VCactions(); // berjalan sekali
 #endif
   }
   vTaskDelete(NULL);
 }
 
 void prepAudio() {
-  // VC uses audio task for all activities
-  // Cam uses audio task for microphone and intercom task for amplifier
+  // VC menggunakan tugas audio untuk semua aktivitas
+  // Cam menggunakan tugas audio untuk mikrofon dan interkom tugas untuk amplifier
 #ifdef ISCAM
   predefPins();
 #endif
-  if (!micRem) {
+  if (!sisaMic) {
     if (MIC_CHAN == I2S_NUM_1 && !I2Smic) LOG_WRN("Only I2S devices supported on I2S_NUM_1");
     else {
       if (micSdPin <= 0) LOG_WRN("Microphone pins not defined");
       else {
-        micUse = setupMic(); 
-        if (micUse) LOG_INF("Sound capture is available using %s mic on I2S%i with gain %d", micLabels[I2Smic], MIC_CHAN, micGain);
+        gunakanMic = setupMic(); 
+        if (gunakanMic) LOG_INF("Sound capture is available using %s mic on I2S%i with gain %d", daftarLabelMic[I2Smic], MIC_CHAN, penguatanMic);
         else LOG_WRN("Unable to start ESP mic");
       }
     }
   }
-  if (!spkrRem) {
+  if (!spkrSisa) {
     if (mampSdIo <= 0) LOG_WRN("Amplifier pins not defined");
     else {
-      ampUse = setupAmp();
-      if (ampUse) LOG_INF("Speaker output is available using I2S amp on I2S%i with vol %d", AMP_CHAN, ampVol);
+      ampGunakan = setupAmp();
+      if (ampGunakan) LOG_INF("Speaker output is available using I2S amp on I2S%i with vol %d", AMP_CHAN, ampVolume);
       else LOG_WRN("Unable to start ESP amp");
     }
   }
   
-  if (sampleBuffer == NULL) sampleBuffer = (int16_t*)malloc(sampleBytes);
-  if (wsBuffer == NULL) wsBuffer = (uint8_t*)malloc(MAX_PAYLOAD_LEN);
-  if (audioBuffer == NULL && psramFound()) audioBuffer = (uint8_t*)ps_malloc(sampleBytes);
+  if (penyanggaSampel == NULL) penyanggaSampel = (int16_t*)malloc(bitaSampel);
+  if (wsPenyangga == NULL) wsPenyangga = (uint8_t*)malloc(MAX_PAYLOAD_LEN);
+  if (penyanggaAudio == NULL && psramFound()) penyanggaAudio = (uint8_t*)ps_malloc(bitaSampel);
 #ifdef ISVC
-  if (recAudioBuffer == NULL && psramFound()) recAudioBuffer = (uint8_t*)ps_malloc(psramMax + (sizeof(int16_t) * DMA_BUFF_LEN));
-  // VC can still use audio task without esp mic or amp
-  if (!micUse && !ampUse) LOG_WRN("Only browser mic and speaker can be used");
+  if (recAudioPenyangga == NULL && psramFound()) recAudioPenyangga = (uint8_t*)ps_malloc(psramMax + (sizeof(int16_t) * DMA_BUFF_LEN));
+  // VC masih dapat menggunakan tugas audio tanpa esp mic atau amp
+  if (!gunakanMic && !ampGunakan) LOG_WRN("Only browser mic and speaker can be used");
 #endif
 #ifdef ISCAM
-  wsBufferLen = 0;
-  // Audio task only needed for esp microphone
-  if (!micUse) return;
+  wsPenyanggaPanjang = 0;
+  // Tugas audio hanya diperlukan untuk mendapatkan mikrofon
+  if (!gunakanMic) return;
 #endif
 
-  // Initialize event-driven wait semaphores
-  if (wsAudioReadySemaphore == NULL) {
-    wsAudioReadySemaphore = xSemaphoreCreateBinary();
+  // Inisialisasikan objek-show-driven tunggu semaphores
+  if (wsAudioSiapSemafor == NULL) {
+    wsAudioSiapSemafor = xSemaphoreCreateBinary();
   }
-  // Note: audioReadySemaphore is defined globally above to share with streamServer.cpp
-  if (audioHandle == NULL) xTaskCreateWithCaps(audioTask, "audioTask", AUDIO_STACK_SIZE, NULL, AUDIO_PRI, &audioHandle, STACK_MEM);
+  // Semafor kesiapan audio bersifat global agar bisa digunakan streamServer.cpp
+  if (peganganAudio == NULL) xTaskCreateWithCaps(audioTask, "audioTask", AUDIO_STACK_SIZE, NULL, AUDIO_PRI, &peganganAudio, STACK_MEM);
 #ifdef ISCAM
-  xTaskNotifyGive(audioHandle);
+  xTaskNotifyGive(peganganAudio);
 #endif
   debugMemory("prepAudio");
 }

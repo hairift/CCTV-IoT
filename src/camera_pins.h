@@ -1,7 +1,7 @@
 
 #pragma once
 
-// definition of camera pins for different boards
+// definisi dari pin kamera untuk papan berbeda
 
 #if defined(CAMERA_MODEL_WROVER_KIT)
 #define CAM_BOARD "CAMERA_MODEL_WROVER_KIT"
@@ -148,8 +148,8 @@
 #define PCLK_GPIO_NUM     21
 
 #elif defined(CAMERA_MODEL_M5STACK_CAMS3_UNIT)
-// supplied with PY260 camera (MEGA_CCM_PID)
-#define USE_PY260 // comment out if not using PY260
+// disediakan dengan kamera PY260 (MEGA_CCM_PID)
+#define USE_PY260 // Nonaktifkan jika tidak memakai PY260
 #define CAM_BOARD "CAMERA_MODEL_M5STACK_CAMS3_UNIT"
 #define PWDN_GPIO_NUM  -1
 #define RESET_GPIO_NUM 21
@@ -175,9 +175,9 @@
 #define SD_MMC_CLK 39
 #define SD_MMC_CMD 38
 #define SD_MMC_D0 40
-// Chip select pin is GPIO9, not required for SD_MMC
-// Mic Pins
-#define I2S_SD 48 // PDM Microphone
+// Chip select pin adalah GPIO9, tidak dibutuhkan untuk SD_MMC
+// Pin Mic
+#define I2S_SD 48 // Mikrofon PDM
 #define I2S_WS 47
 #define I2S_SCK -1 
 
@@ -202,7 +202,7 @@
 #define HREF_GPIO_NUM     23
 #define PCLK_GPIO_NUM     22
 
-// 4 for flash led or 33 for signal led    
+// 4 untuk flash dipimpin atau 33 untuk sinyal dipimpin    
 #define LED_GPIO_NUM      4
 
 #elif defined(CAMERA_MODEL_TTGO_T_JOURNAL)
@@ -246,18 +246,18 @@
 #define PCLK_GPIO_NUM     13
 
 #define LED_GPIO_NUM 21
-// Define SD Pins
+// Definisikan Pin SD
 #define SD_MMC_CLK 7 
 #define SD_MMC_CMD 9
 #define SD_MMC_D0 8
-// Define Mic Pins
-#define I2S_SD 41 // PDM Microphone
+// Jelaskan Mic Pins
+#define I2S_SD 41 // Mikrofon PDM
 #define I2S_WS 42
 #define I2S_SCK -1 
 
 #elif defined(CAMERA_MODEL_ESP32_CAM_BOARD)
 #define CAM_BOARD "CAMERA_MODEL_ESP32_CAM_BOARD"
-// The 18 pin header on the board has Y5 and Y3 swapped
+// Kepala pin 18 di papan telah Y5 dan Y3 bertukar
 #define USE_BOARD_HEADER 0 
 #define PWDN_GPIO_NUM    32
 #define RESET_GPIO_NUM   33
@@ -306,9 +306,9 @@
 #define PCLK_GPIO_NUM     11
 
 #elif defined(CAMERA_MODEL_ESP32S2_CAM_BOARD)
-// ESP32S2 Not supported
+// ESP32S2 Tidak didukung
 #define CAM_BOARD "CAMERA_MODEL_ESP32S2_CAM_BOARD unsupported"
-// The 18 pin header on the board has Y5 and Y3 swapped
+// Kepala pin 18 di papan telah Y5 dan Y3 bertukar
 #define USE_BOARD_HEADER 0
 #define PWDN_GPIO_NUM     1
 #define RESET_GPIO_NUM    2
@@ -343,7 +343,7 @@
 #elif defined(CAMERA_MODEL_FREENOVE_ESP32S3_CAM)
 #define CAM_BOARD "CAMERA_MODEL_FREENOVE_ESP32S3_CAM"
 #elif defined(CAMERA_MODEL_ESP32_S3_CAM)
-#define CAM_BOARD "CAMERA_MODEL_ESP32_S3_CAM" // AI_THINKER style board
+#define CAM_BOARD "CAMERA_MODEL_ESP32_S3_CAM" // Papan tipe AI_THINKER
 #elif defined(CAMERA_MODEL_ESP32S3_CAM_V1_2)
 #define CAM_BOARD "CAMERA_MODEL_ESP32S3_CAM_V1_2" // https://github.com/nulllaborg/esp32s3-cam
 #endif
@@ -368,29 +368,29 @@
 #define PCLK_GPIO_NUM 13
 
 #if defined(CAMERA_MODEL_FREENOVE_ESP32S3_CAM) || defined(CAMERA_MODEL_ESP32_S3_CAM)
-#define USE_WS2812 // Use WS2812 rgb led
+#define USE_WS2812 // Gunakan WS2812 rgb leaded
 #endif
 #ifdef USE_WS2812
 #define LED_GPIO_NUM 48 // WS2812 rgb led
 #else
-#define LED_GPIO_NUM 2 // blue signal led
-// CAMERA_MODEL_ESP32S3-CAM_V1.2 also has 2 lamp leds on pin 3
+#define LED_GPIO_NUM 2 // LED indikator biru
+// CAMERA_MODEL_ESP32S3-CAM_V1.2 juga memiliki 2 lampu yang mengarah pada pin 3
 #endif
 
-// Define SD Pins
+// Definisikan Pin SD
 #define SD_MMC_CLK 39 
 #define SD_MMC_CMD 38
 #define SD_MMC_D0 40
 #if defined(CAMERA_MODEL_ESP32_S3_CAM)
-// uncomment following pins for SD MMC 4 bit mode
+// uncomment berikut pin untuk SD MMC 4 bit mode
 //#define SD_MMC_D1 41
 //#define SD_MMC_D2 14
 //#define SD_MMC_D3 47
 #endif
 
 #if defined(CAMERA_MODEL_ESP32S3_EYE)
-// Define Mic Pins
-#define I2S_SD 2  // I2S Microphone
+// Jelaskan Mic Pins
+#define I2S_SD 2  // Mikrofon I2S
 #define I2S_WS 42
 #define I2S_SCK 41
 #endif
@@ -422,7 +422,7 @@
 #define SD_MMC_CMD -1
 #define SD_MMC_D0 -1
 #if SD_MMC_CLK == -1
-#define NO_SD  // no SD card present
+#define NO_SD  // Tanpa kartu SD
 #endif
 #endif
 
@@ -447,13 +447,13 @@
 #define PCLK_GPIO_NUM    25
 
 #define LED_GPIO_NUM     -1
-// Define SD Pins
+// Definisikan Pin SD
 #define SD_MMC_CLK 21 // SCLK
 #define SD_MMC_CMD 19 // MOSI
 #define SD_MMC_D0 22  // MISO
 
 #elif defined(CAMERA_MODEL_NEW_ESPS3_RE1_0)
-// aliexpress board with label RE:1.0, uses slow 8MB QSPI PSRAM, only 4MB addressable
+// board aliexpress dengan label RE:1.0, menggunakan 8MB QSPI PSRAM yang lambat, hanya 4MB yang dapat dialamatkan
 #define CAM_BOARD "CAMERA_MODEL_NEW_ESPS3_RE1_0"
 #define PWDN_GPIO_NUM -1
 #define RESET_GPIO_NUM -1
@@ -473,18 +473,18 @@
 #define HREF_GPIO_NUM 12
 #define PCLK_GPIO_NUM 7
 
-#define USE_WS2812 // Use SK6812 rgb led   
+#define USE_WS2812 // Gunakan SK6812 rgb dial   
 #ifdef USE_WS2812
 #define LED_GPIO_NUM 33 // SK6812 rgb led
 #else
-#define LED_GPIO_NUM 34 // green signal led 
+#define LED_GPIO_NUM 34 // LED indikator hijau 
 #endif
-// Define SD Pins
+// Definisikan Pin SD
 #define SD_MMC_CLK 42
 #define SD_MMC_CMD 39
 #define SD_MMC_D0 41
-// Define Mic Pins
-#define I2S_SD 35 // I2S Microphone
+// Jelaskan Mic Pins
+#define I2S_SD 35 // Mikrofon I2S
 #define I2S_WS 37
 #define I2S_SCK 36 
 
@@ -492,9 +492,9 @@
 #define CAM_BOARD "CAMERA_MODEL_XENOIONEX"
 #define PWDN_GPIO_NUM    -1
 #define RESET_GPIO_NUM   -1
-#define XCLK_GPIO_NUM    1 // Can use 
-#define SIOD_GPIO_NUM    8 // Can use other i2c SDA pin, set this to -1 | If not using i2c set to 8 or 47
-#define SIOC_GPIO_NUM    9 // Can use other i2c SCL pin, set this to -1 | If not using i2c set to 9 or 21
+#define XCLK_GPIO_NUM    1 // Dapat memakai 
+#define SIOD_GPIO_NUM    8 // Untuk pin SDA I2C lain, atur ke -1. Tanpa I2C gunakan 8 atau 47.
+#define SIOC_GPIO_NUM    9 // Untuk pin SCL I2C lain, atur ke -1. Tanpa I2C gunakan 9 atau 21.
 
 #define Y9_GPIO_NUM      3  //D7
 #define Y8_GPIO_NUM      18 //D6
@@ -512,15 +512,15 @@
 #define SD_MMC_CMD       12
 #define SD_MMC_D0        14
 
-// I2S pins
-#define I2S_SCK          4  // Serial Clock (SCK) or Bit Clock (BCLK)
-#define I2S_WS           5  // Word Select (WS)or Left Right Clcok (LRCLK)
-#define I2S_SDI          6  // Serial Data In (Mic)
-#define I2S_SDO          7  // Serial Data Out (Amp)
-//#define I2S_BCK          3  // Bit Clock (BCLK) !!! Not needed as of Core V3
-//#define I2S_LRC          11  // Left Right Clcok (LRCLK) !!! Not needed as of Core V3
+// pin I2S
+#define I2S_SCK          4  // Pewaktu serial (SCK) atau bit (BCLK)
+#define I2S_WS           5  // Pemilih kata (WS) atau pewaktu kiri dan kanan (LRCLK)
+#define I2S_SDI          6  // Masukan data serial mikrofon
+#define I2S_SDO          7  // Keluaran data serial penguat
+//#define I2S_BCK          3  // Pewaktu bit BCLK, tidak diperlukan sejak versi inti 3
+//#define I2S_LRC          11  // Pewaktu kanal LRCLK, tidak diperlukan sejak versi inti 3
 
-#define TRIGGER         15 // TRIGER FROM PIR OR RADAR
+#define TRIGGER         15 // PEMICU PIR ATAU RADAR
 
 #define USE_WS2812
 #define LED_GPIO_NUM     48
@@ -547,7 +547,7 @@
 #define HREF_GPIO_NUM    16
 #define PCLK_GPIO_NUM    14
 
-// SD Card
+// Kartu SD
 #define SD_MMC_CLK       18
 #define SD_MMC_CMD       19
 #define SD_MMC_D0        23
@@ -556,7 +556,7 @@
 #elif defined(CAMERA_MODEL_Waveshare_ESP32_S3_ETH)
 // Waveshare ESP32-S3-ETH per schematic found here https://files.waveshare.com/wiki/ESP32-S3-ETH/ESP32-S3-ETH-Schematic.pdf
 #define CAM_BOARD "CAMERA_MODEL_Waveshare_ESP32_S3_ETH"
-#define PWDN_GPIO_NUM    8  // Drives MOSFET's for camera power supplies. 
+#define PWDN_GPIO_NUM    8  // Kendalikan MOSFET catu daya kamera. 
 #define RESET_GPIO_NUM   -1 // 
 #define XCLK_GPIO_NUM    3  // Clock
 #define SIOD_GPIO_NUM    48 // SIO_DAT
@@ -570,25 +570,25 @@
 #define Y4_GPIO_NUM      46 // D2
 #define Y3_GPIO_NUM      45 // D1
 #define Y2_GPIO_NUM      41 // D0
-#define VSYNC_GPIO_NUM   1  // Potential for GP16, but that's normally NC
+#define VSYNC_GPIO_NUM   1  // GP16 mungkin tersedia tetapi biasanya tidak terhubung
 #define HREF_GPIO_NUM    2  //
 #define PCLK_GPIO_NUM    39 //
 
-#define USE_WS2812          // This board has a WS2812 RGB LED, so lets define it. 
+#define USE_WS2812          // Papan ini memiliki WS2812 RGB LED, jadi mari kita definisikan. 
 #define LED_GPIO_NUM     21 // WS2812B rgb led
 
-// Define SD Pins
+// Definisikan Pin SD
 #define SD_MMC_CLK 7        //
 #define SD_MMC_CMD 6        // CMD/DI/MOSI
 #define SD_MMC_D0 5         // DAT0/D0/MISO
-// Chip select pin is GPIO4, this has 10k pull up, but not required for SD_MMC
+// Chip select pin adalah GPIO4, ini memiliki 10k menarik, tetapi tidak diperlukan untuk SD_MMC
 
-// Define Mic Pins (DOES NOT have NATIVE Mic)
-#define I2S_SD 34           // I2S Microphone
+// Jelaskan Mic Pins (DOES TIDAK memiliki Mic NATIVE)
+#define I2S_SD 34           // Mikrofon I2S
 #define I2S_WS 33
 #define I2S_SCK 35          // clock
 
-// Ethernet W5500 (SPI) pins for this board
+// Ethernet W5500 (SPI) pin untuk papan ini
 #define ETH_MOSI 11
 #define ETH_MISO 12
 #define ETH_SCLK 13
@@ -619,24 +619,24 @@
 #define PCLK_GPIO_NUM    15
 
 #define LED_GPIO_NUM 3 
-// IR pin 47
+// Pin IR 47
 
-// Define SD Pins
+// Definisikan Pin SD
 #define SD_MMC_CLK 12      //
 #define SD_MMC_CMD 13      // CMD/DI/MOSI
 #define SD_MMC_D0  11      // DAT0/D0/MISO
-// Chip select pin is GPIO10, not required for SD_MMC
+// Chip select pin adalah GPIO10, tidak dibutuhkan untuk SD_MMC
 
-// Define Mic Pins 
-#define I2S_SD 39 // PDM Microphone
+// Jelaskan Mic Pins 
+#define I2S_SD 39 // Mikrofon PDM
 #define I2S_WS 38
 #define I2S_SCK -1
 
-// Define Amp Pins 
+// Definisikan Pin Amp 
 #define I2S_BCLK  45 // I2S amp
 #define I2S_LRCLK 46
 #define I2S_DIN   42
-// Gain pin 41, mode pin 40
+// Peniti 41, mode pin 40
 
 
 #elif defined(AUXILIARY)

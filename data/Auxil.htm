@@ -4,12 +4,12 @@
   s60sc 2022
 
 -->
-<html>
+<html lang="id">
   <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
-    <title>ESP32-CAM_AUX</title>
-    <link rel="icon" href='data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><text y="80" font-size="80">📷</text></svg>'>
+    <title>AI-CCTV-IoT</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2048%2048%22%20fill%3D%22none%22%3E%3Cpath%20d%3D%22M4%2016V9Q4%205%208%205H17M31%205H40Q44%205%2044%209V16M44%2032V39Q44%2043%2040%2043H31M17%2043H8Q4%2043%204%2039V32%22%20stroke%3D%22%2355e1b0%22%20stroke-width%3D%223.5%22%20stroke-linecap%3D%22round%22/%3E%3Cpath%20d%3D%22M2%2024Q24-2%2046%2024Q24%2050%202%2024Z%22%20fill%3D%22%2355e1b0%22/%3E%3Ccircle%20cx%3D%2224%22%20cy%3D%2224%22%20r%3D%2210%22%20fill%3D%22%23101419%22/%3E%3Ccircle%20cx%3D%2224%22%20cy%3D%2224%22%20r%3D%225%22%20fill%3D%22%2355e1b0%22/%3E%3Ccircle%20cx%3D%2227%22%20cy%3D%2221%22%20r%3D%222%22%20fill%3D%22%23fff%22/%3E%3C/svg%3E">
 
     <style>
       :root {
@@ -26,7 +26,7 @@
         --inputBackground: WhiteSmoke;
         --alertMsg: orange;
         --itemBorder: silver;
-        --pageBackground:#181818; /* nearly black */
+        --pageBackground:#181818; /* Hampir hitam */
 
         /* logcolors */
         --warnColor: orange;
@@ -34,8 +34,8 @@
         --chkColor: green;
         --dbgColor: blue;
 
-        /* element sizes */
-        --bodySize:1rem; /* used as basis for element, padding, and font sizes */
+        /* ukuran elemen */
+        --bodySize:1rem; /* digunakan sebagai dasar untuk elemen, padding, dan ukuran font */
         --buttonSize: var(--bodySize);
         --buttonHalf: calc(var(--buttonSize) / 2);
         --buttonQuart: calc(var(--buttonSize) / 4);
@@ -44,9 +44,9 @@
         --headingSize: calc(var(--bodySize) * 1.25);
         --subheadingSize: var(--bodySize);
         --footerSize: calc(var(--bodySize) * 0.7);
-        --smallThumbSize: 1rem; /* must be specific value, not calc */
-        --bigThumbSize: 2rem; /* must be specific value, not calc */
-        --markerSize: 1rem; /* must be specific value, not calc */
+        --smallThumbSize: 1rem; /* harus nilai spesifik, bukan kalc */
+        --bigThumbSize: 2rem; /* harus nilai spesifik, bukan kalc */
+        --markerSize: 1rem; /* harus nilai spesifik, bukan kalc */
       }
 
       html body {height: 100%;}
@@ -169,7 +169,7 @@
 
       .buttonRect:focus {
         fill: var(--buttonActive);
-        outline: none; /* Remove focus outline if not needed */
+        outline: none; /* Hapus garis garis depan fokus bila tidak diperlukan */
       }
 
       rect:hover{
@@ -299,7 +299,7 @@
         border:2px solid var(--itemBorder);
         overflow:auto;
         background: var(--inputBackground);
-        white-space: pre-wrap;   /* preserves spaces, tabs, and newlines */
+        white-space: pre-wrap;   /* melestarikan spasi, tab, dan baris-baris baru */
       }
 
       select {
@@ -383,7 +383,7 @@
       }
 
 
-      /*** range slider ***/
+      /*** slider jangkauan ***/
 
       .input-group>input[type=range]  {
         min-width: calc(var(--markerSize) * 8);
@@ -403,7 +403,7 @@
       }
 
       input[type=range]::-webkit-slider-thumb {
-        /* location of thumb relative to track */
+        /* lokasi dari thumb relatif terhadap trek */
         height: var(--smallThumbSize);
         width: var(--smallThumbSize);
         border-radius: 50%;
@@ -418,7 +418,7 @@
       }
 
       div[name="rangeVal"] {
-        /* shape & location of marker relative to thumb */
+        /* bentuk & lokasi penanda relatif terhadap thumb */
         width: calc(var(--markerSize) * 2);
         height: var(--markerSize);
         margin-top: calc(-0.5 * var(--smallThumbSize));
@@ -443,14 +443,14 @@
       }
 
 
-      /* checkbox slider */
+      /* slider checkbox */
 
-      /* Hide the default checkbox */
+      /* Sembunyikan kotak cek bawaan */
       .switch input[type="checkbox"] {
         display: none;
       }
 
-      /* static part */
+      /* bagian statis */
       .switch .slider {
         width: calc(var(--buttonSize) * 3);
         height: var(--buttonSize);
@@ -464,7 +464,7 @@
         background-color: var(--buttonActive);
       }
 
-      /* moving part */
+      /* bagian pindah */
       .switch .slider::before {
         content: "";
         height: var(--buttonSize);
@@ -783,16 +783,160 @@
         touch-action: none;
       }
 
-    </style>
+    :root{
+  color-scheme:dark;
+  --pageBackground:#0d1013; --menuBackground:#171c21; --pageText:#edf2f5;
+  --buttonReady:#2b343e; --buttonActive:#55e1b0; --buttonHover:#3d4b58;
+  --buttonText:#f4f8fa; --buttonLabel:#f4f8fa; --inputBackground:#101418;
+  --inputText:#dce6ea; --itemBorder:#303841; --itemInactive:#53616d;
+  --dbgColor:#87cfff; --errColor:#ff767e; --chkColor:var(--buttonActive);
+  --bodySize:15px; --footerSize:12px;
+  --reda:#a5b1be; --lebar:clamp(14px,2.6vw,48px);
+}
+body{font-family:system-ui,sans-serif!important;margin:0 auto;max-width:1700px;padding:0 var(--lebar) 24px}
+button,input,select,.quick-nav{font-family:inherit;font-weight:550;transition:background .15s}
+:focus-visible,.tab button:focus-visible{outline:2px solid var(--buttonActive);outline-offset:2px}
+button,.tab button{border-radius:7px;padding:9px 14px;font-size:14px}
+.tab{align-items:center;flex-wrap:wrap;gap:0 26px;background:none;overflow:visible}
+.merek{display:flex;align-items:center;gap:12px;font-size:20px;letter-spacing:-.7px;font-weight:720}
+.merek svg{width:40px;height:40px}
+.merek span{color:var(--buttonActive)}
+.navtop{display:flex;align-items:center;flex-wrap:wrap;border:none;margin:0;padding:0;gap:8px}
+.tab>.navtop{margin-left:auto;gap:clamp(9px,2vw,34px)}
+.tab .tablinks{background:none;color:var(--reda);border-radius:0;margin:0;padding:24px 0;border-bottom:2px solid transparent}
+.tab .tablinks.active,.tab .tablinks:hover{border-color:var(--buttonActive);color:var(--buttonActive);background:none;box-shadow:none}
+.tab #main{width:100%;padding:16px 0;border-top:1px solid var(--itemBorder)}
+#maintoolbar .navtop{width:100%}
+#maintoolbar button{margin:0;display:flex;align-items:center;gap:8px}
+#maintoolbar li:first-child{margin-left:auto}
+#maintoolbar li:has(.sep){display:none}
+#maintoolbar::before{content:"Monitor kamera";font-size:21px;font-weight:620;letter-spacing:-.5px;white-space:nowrap;align-self:center}
+#forceStream:not(.active),button#save{background:var(--buttonActive);color:#05271d}
+#forceRecord{color:#ff9d9d;background:#3e2329}
+#forceRecord.active,#recording-indicator{background:#db3146;color:white}
+#maintoolbar button:hover,button#save:hover{filter:brightness(1.12)}
+#maintoolbar .disabled,.audButtons.disabled{opacity:.45;background:var(--buttonReady)}
+#content{display:grid;grid-template-columns:auto minmax(0,1fr);gap:18px;align-items:start}
+#mainPageIcons{display:contents}
+#menu-container{top:0;left:0;min-width:60px}
+#menu-selector,#menu-selector.menu-open,#menu-selector.menu-closed{box-sizing:border-box;width:60px;border-radius:10px;border:1px solid var(--itemBorder);padding:5px;display:flex;flex-direction:column;gap:4px}
+#menu-top.menu-floating{left:60px}
+#menu-top:has(nav.active){width:350px}
+#menu-container #menu-top nav.menu.panel{background:var(--menuBackground);height:auto;left:auto;border-radius:10px;box-sizing:border-box;min-width:0;margin:0 0 0 9px;padding:16px;overflow:visible}
+.quick-nav{display:grid;place-items:center;width:48px;height:46px;border:none;margin:0;padding:0;color:var(--reda);background:transparent;border-radius:6px}
+nav.quick-nav.active,.audButtons.active{color:var(--buttonActive);background:#1c3b36;box-shadow:none}
+svg.simbol{width:21px;height:21px;pointer-events:none;vertical-align:middle}
+#maintoolbar svg.simbol{width:17px;height:17px}
+#micLevel,#spkrLevel{position:absolute;bottom:0;width:44px;height:5px;pointer-events:none}
+.micContainer,.spkrContainer{position:relative}
+.nav-toggle{font-weight:650;font-size:17px;padding-bottom:15px;letter-spacing:-.25px}
+.pin-menu{color:var(--buttonActive)}
+.menu-floating .pin-menu{color:var(--reda)}
+#foot-spacer,.addButtons br{display:none}
+.addButtons{margin:12px 0}
+#buttons{gap:6px}
+#buttons button{margin:0;padding:8px;font-size:13px;flex:1}
+.input-group{font-size:14px;align-items:center;line-height:1.35;min-height:34px;margin-top:10px;color:#ced7df}
+.input-group>label{min-width:39%;padding-right:4px}
+.input-group>input,.input-group>input[type=range],.input-group>select{min-width:0}
+input:not([type=range],[type=radio],[type=checkbox]),select,.selectField{border:1px solid #3b4752;border-radius:6px;background:var(--inputBackground);height:32px;padding:0 7px;box-sizing:border-box;color:var(--inputText)}
+input[type=range]::-webkit-slider-runnable-track{background:#566371;height:3px}
+input[type=range]::-webkit-slider-thumb{background:var(--buttonActive)}
+div[name="rangeVal"]{background:var(--buttonActive);color:#071912;font:600 12px/16px monospace;border-radius:5px;top:50%}
+div[name="rangeMin"],div[name="rangeMax"]{font:11px monospace;color:var(--reda)}
+div[name="rangeMin"]{padding-right:10px}
+div[name="rangeMax"]{padding-left:10px}
+input:disabled~div[name="rangeVal"],input.disabled~div[name="rangeVal"]{color:white}
+#EditConfig .subheader{font-style:normal;color:var(--reda);line-height:1.65}
+#ShowLog .header{font-size:15px}
+#ShowLog fieldset{border:1px solid var(--itemBorder);border-radius:7px}
+#ShowLog legend{color:var(--reda)}
+.alertMsg{pointer-events:none;position:fixed}
+.switch{margin-left:auto}
+.switch .slider{height:21px;width:39px;cursor:pointer}
+.switch .slider::before{top:3px;left:3px}
+.switch input[type=checkbox]:checked+.slider::before{transform:translateX(18px)}
+figure{min-height:400px;background:#060809;border:1px solid var(--itemBorder);box-sizing:border-box;border-radius:10px;display:grid;align-items:center;overflow:auto;min-width:0}
+#stream-container{margin:auto;border:none}
+figure:has(.hidden#stream-container){min-height:clamp(420px,57vh,720px);background:radial-gradient(#1d262c 1px,transparent 1px) center/22px 22px,#090d10}
+#stream-container:not(.hidden)+.siaga{display:none}
+.siaga{text-align:center;font-size:14px;color:var(--reda)}
+.siaga svg{width:92px;height:92px;color:#65bba5}
+.siaga strong{display:block;font-size:20px;color:var(--pageText);margin:14px 0 5px}
+#content #footer{position:static;grid-column:1/-1;grid-row:2;z-index:auto;box-sizing:border-box;width:100%;min-width:0;border:1px solid var(--itemBorder);border-radius:10px;display:grid;grid-template-columns:repeat(auto-fit,minmax(95px,1fr));padding:12px 8px;gap:8px 0}
+.info-group label{color:var(--reda)}
+.info{margin-top:6px;font:600 13px ui-monospace,Consolas,monospace;overflow-wrap:anywhere}
+#EditConfig,#ShowLog,#DeviceHub{padding:18px;border:1px solid var(--itemBorder);background:var(--menuBackground);border-radius:10px;overflow:auto}
+#EditConfig .grid-cols4,#EditConfig .grid-cols3{display:flex;flex-wrap:wrap;gap:10px}
+#EditConfig .cfgTitle{width:100%;text-align:left}
+#EditConfig svg,#ShowLog svg{width:136px;height:40px}
+#EditConfig text,#ShowLog text{font:550 14px system-ui}
+#appLog{font:14px/1.55 ui-monospace,Consolas,monospace;padding:12px;border:1px solid var(--itemBorder);border-radius:8px;box-sizing:border-box;width:100%}
+#buttonContainer{flex-wrap:wrap}
+.bantu #content{display:flex;align-items:start;gap:16px}
+.bantu #sidebar{width:auto}
+.bantu #content #footer{grid-template-columns:repeat(auto-fit,minmax(128px,1fr));gap:30px 0}
+@media(max-width:920px){
+  .tab{padding-top:12px;display:block}
+  .tab>.navtop{justify-content:space-between}
+  .tab .tablinks{font-size:13px;padding:14px 0}
+  .tab #main{padding:12px 0}
+  #maintoolbar::before,#maintoolbar li:first-child:has(.hidden){display:none}
+  #maintoolbar .navtop{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+  #maintoolbar li:first-child{position:absolute;right:24px;top:16px}
+  #maintoolbar button{width:100%;justify-content:center;font-size:13px;padding:9px 2px}
+  #content,.bantu #content{display:flex;flex-direction:column;gap:12px}
+  #sidebar,.bantu #sidebar{width:100%}
+  figure{order:-1;min-height:0}
+  figure:has(.hidden#stream-container){min-height:250px}
+  .siaga svg{height:55px}
+  #menu-container.menu-floating,#menu-container.menu-pinned{display:flex;flex-direction:column;min-height:54px}
+  #menu-selector.menu-pinned,#menu-selector.menu-floating{position:relative;flex-direction:row;justify-content:space-around;gap:0;width:100%;padding:3px 0}
+  #menu-top:has(nav.active){width:100%}
+  #menu-top.menu-floating{left:0;top:54px}
+  #menu-container #menu-top nav.menu.panel{margin:6px 0 0;padding:12px}
+  .quick-nav{width:min(12vw,48px);height:42px}
+  #micLevel,#spkrLevel{width:100%}
+  #ShowLog .grid-cols4{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+  .grid-cols4 br:not(fieldset br){display:none}
+  #ShowLog,#EditConfig,#DeviceHub{padding:10px}
+  #EditConfig svg,#ShowLog svg{width:127px}
+}
+
+#EditConfig .config-group table{width:100%;max-width:1000px;margin-top:20px}
+#EditConfig .config-group th:first-child{width:45%}
+#EditConfig .config-group th,#EditConfig .config-group td{
+  box-sizing:border-box;padding:10px 14px;border-bottom:1px solid var(--itemBorder);
+  font-weight:500;font-size:14px;line-height:1.45;overflow-wrap:anywhere
+}
+#EditConfig .config-group th,#EditConfig .section-header td{
+  font-weight:650;background:var(--inputBackground);color:var(--buttonActive)
+}
+#EditConfig .config-group tr:hover td{background:#1c232a}
+#EditConfig .configItem:is([type=text],[type=number]),#EditConfig select{
+  width:100%;min-width:0;height:36px;font-size:14px
+}
+#EditConfig .configItem[type=number]{max-width:210px;font-variant-numeric:tabular-nums}
+#EditConfig .configItem[type=radio]{vertical-align:middle;margin:6px 12px 6px 5px}
+#EditConfig .config-group .input-group{margin:0 8px}
+#EditConfig .config-group .switch{display:inline-block}
+#EditConfig .config-group svg{max-width:100%}
+@media(max-width:560px){
+  #EditConfig .config-group th,#EditConfig .config-group td{padding:9px 5px;font-size:13px}
+  #EditConfig .config-group th:first-child{width:44%}
+  #EditConfig .config-group input.configItem:is([type=text],[type=number]){font-size:16px}
+}
+</style>
   </head>
 
-  <body>
+  <body class="bantu">
     <div class="tab">
+      <header class="merek"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none"><path d="M4 16V9Q4 5 8 5H17M31 5H40Q44 5 44 9V16M44 32V39Q44 43 40 43H31M17 43H8Q4 43 4 39V32" stroke="#55e1b0" stroke-width="3.5" stroke-linecap="round"/><path d="M2 24Q24-2 46 24Q24 50 2 24Z" fill="#55e1b0"/><circle cx="24" cy="24" r="10" fill="#101419"/><circle cx="24" cy="24" r="5" fill="#55e1b0"/><circle cx="27" cy="21" r="2" fill="#fff"/></svg><b>AI-CCTV<span>-IoT</span></b><a href="https://github.com/hairift/CCTV-IoT" target="_blank" rel="noopener" style="color:#9db2be;font-size:12px;margin-left:auto;text-decoration:underline;letter-spacing:normal;font-weight:500" title="Kode sumber AGPL-3.0">Sumber</a></header>
       <ul class="navtop">
-        <button class="tablinks camTab active" name="mainPage">Auxil</button>
-        <button class="tablinks" name="ShowLog">Show Log</button>
-        <button class="tablinks" name="EditConfig">Edit Config</button>
-        <button class="tablinks" onclick="window.location.href='/web?OTA.htm'">OTA Upload</button>
+        <button class="tablinks camTab active" name="mainPage">Papan bantu</button>
+        <button class="tablinks" name="ShowLog">Log sistem</button>
+        <button class="tablinks" name="EditConfig">Pengaturan</button>
+        <button class="tablinks" onclick="window.location.href='/web?OTA.htm'">Unggah OTA</button>
       </ul>
     </div>
 
@@ -801,131 +945,131 @@
         <div id="mainPageIcons">
           <div id="sidebar">
             <div id="menu-container" class="menu-pinned">
-              <nav id="menu-selector" class="menu-pinned menu-closed">
-                <nav class="quick-nav" id="accSettings" name="access-settings">🔧</nav>
+              <nav id="menu-selector" class="menu-pinned menu-open">
+                <nav class="quick-nav active" id="accSettings" name="access-settings" title="Akses perangkat" aria-label="Akses perangkat" role="button" tabindex="0"><svg class="simbol" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h4m4 0h10M3 12h10m4 0h4M3 18h4m4 0h10M7 4h4v4H7zM13 10h4v4h-4zM7 16h4v4H7z"/></svg></nav>
               </nav>
-              <nav class="menu panel" id="access-settings">
-                <input type="checkbox" id="other-cb" class="menu-action">
-                <div class="pin-menu" title="Pin / unpin menu">📌</div>
-                <label for="other-cb" class="nav-toggle">🔧&nbsp;&nbsp;Access Settings&nbsp;&nbsp;</label>
+              <nav class="menu panel active" id="access-settings">
+                <input type="checkbox" id="other-cb" class="menu-action" checked>
+                <div class="pin-menu" title="Sematkan atau lepas menu"><svg class="simbol" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3h8m-7 0v7l-4 5h14l-4-5V3m-3 12v6"/></svg></div>
+                <label for="other-cb" class="nav-toggle">Akses perangkat</label>
                 <div class='addButtons'></div>
                 <div>
-                  <div class="subheader">Network settings</div>
+                  <div class="subheader">Jaringan</div>
                   <div class="input-group" id="wifi-group" style="margin-top:0">
-                    <label for="netMode">Network Type</label>
+                    <label for="netMode">Jenis jaringan</label>
                     <select id="netMode" class="selectField">
-                      <option value="0">WiFi</option>
+                      <option value="0">Wi-Fi</option>
                       <option value="1">Ethernet</option>
                       <option value="2">Eth+AP</option>
                     </select>
                   </div>
                   <div class="input-group" id="wifi-group">
-                    <label for="hostName">Host Name</label>
-                    <input id="hostName" name="hostName" maxlength=32 placeholder="Host name">
+                    <label for="hostName">Nama host</label>
+                    <input id="hostName" name="hostName" maxlength=32 placeholder="Nama host">
                   </div>
                   <div class="input-group wifi-only" id="wifi-group">
                     <label for="ST_SSID">SSID</label>
-                    <input id="ST_SSID" name="ST_SSID" maxlength=32 placeholder="Router SSID">
+                    <input id="ST_SSID" name="ST_SSID" maxlength=32 placeholder="SSID router">
                   </div>
                   <div class="input-group wifi-only" id="wifi-group">
-                    <label for="ST_Pass">Password</label>
-                    <input id="ST_Pass" name="ST_Pass" maxlength=64 placeholder="Router password">
+                    <label for="ST_Pass">Kata sandi</label>
+                    <input id="ST_Pass" name="ST_Pass" maxlength=64 placeholder="Kata sandi router">
                   </div>
                   <div class="input-group">
-                      <label for="extIP">External&nbsp;IP</label>
+                      <label for="extIP">IP eksternal</label>
                       <div id="extIP" class="displayonly">&nbsp;</div>
                   </div>
                   <br>
-                  <div class="subheader">Clock settings</div>
+                  <div class="subheader">Waktu</div>
                   <div class="input-group" id="time-group">
-                    <label for="timezone">Time Zone</label>
-                    <input id="timezone" name="timezone" maxlength=64 placeholder="Time zone string">
+                    <label for="timezone">Zona waktu</label>
+                    <input id="timezone" name="timezone" maxlength=64 placeholder="Kode zona waktu">
                   </div>
                   <div class="input-group" id="time-group">
-                    <label for="regionSel">Select Region</label>
+                    <label for="regionSel">Pilih wilayah</label>
                     <select id="regionSel" name="regionSel" class="selectField local">
-                      <option value="" selected>Loading...</option>
+                      <option value="" selected>Memuat…</option>
                     </select>
                   </div>
                   <div class="input-group" id="time-group">
-                    <label for="timezoneSel">Select Location</label>
+                    <label for="timezoneSel">Pilih lokasi</label>
                     <select id="timezoneSel" name="timezoneSel" class="selectField">
-                      <option value="" selected>Loading...</option>
+                      <option value="" selected>Memuat…</option>
                     </select>
                   </div>
                   <br>
-                  <div class="subheader">FTP / HTTPS settings</div>
+                  <div class="subheader">FTP / HTTPS</div>
                   <div class="input-group" id="ftp-group">
-                    <label for="fsServer">File Server</label>
-                    <input id="fsServer" name="fsServer" maxlength=32 placeholder="File server name">
+                    <label for="fsServer">Server berkas</label>
+                    <input id="fsServer" name="fsServer" maxlength=32 placeholder="Nama server berkas">
                   </div>
                   <div class="input-group" id="ftp-group">
-                    <label for="fsPort">FS port</label>
-                    <input id="fsPort" name="fsPport" maxlength=6 placeholder="File server port">
+                    <label for="fsPort">Port server</label>
+                    <input id="fsPort" name="fsPport" maxlength=6 placeholder="Port server berkas">
                   </div>
                   <div class="input-group" id="ftp-group">
-                    <label for="ftpUser">FTP user name</label>
-                    <input id="ftpUser" name="ftpUser" maxlength=32 placeholder="FTP user name">
+                    <label for="ftpUser">Nama pengguna FTP</label>
+                    <input id="ftpUser" name="ftpUser" maxlength=32 placeholder="Nama pengguna FTP">
                   </div>
                   <div class="input-group" id="ftp-group">
-                    <label for="FS_Pass">FS password</label>
-                    <input id="FS_Pass" name="FS_Pass" maxlength=32 placeholder="File server password">
+                    <label for="FS_Pass">Sandi server</label>
+                    <input id="FS_Pass" name="FS_Pass" maxlength=32 placeholder="Kata sandi server berkas">
                   </div>
                   <div class="input-group" id="ftp-group">
-                    <label for="fsWd">FS root dir</label>
-                    <input id="fsWd" name="fsWd" maxlength=64 placeholder="Working directory path">
+                    <label for="fsWd">Folder utama</label>
+                    <input id="fsWd" name="fsWd" maxlength=64 placeholder="Lokasi folder kerja">
                   </div>
                   <div class="input-group" id="ftp-group">
-                    <label for="fsUse">Upload method:</label>FTP&nbsp;
+                    <label for="fsUse">Cara unggah</label>FTP&nbsp;
                     <div class="switch">
                       <input id="fsUse" type="checkbox">
-                      <label title="Upload file using FTP or HFS" class="slider" for="fsUse"></label>
+                      <label title="Unggah berkas melalui FTP atau HFS" class="slider" for="fsUse"></label>
                     </div>&nbsp;HFS
                   </div>
                   <br>
-                  <div class="subheader">SMTP settings</div>
+                  <div class="subheader">SMTP</div>
                   <div class="input-group" id="smtp-group">
-                    <label for="smtp_server">SMTP server</label>
-                    <input id="smtp_server" name="smtp_server" maxlength=32 placeholder="smtp server name">
+                    <label for="smtp_server">Server SMTP</label>
+                    <input id="smtp_server" name="smtp_server" maxlength=32 placeholder="Nama server SMTP">
                   </div>
                   <div class="input-group" id="smtp-group">
-                    <label for="smtp_port">SMTP port</label>
-                    <input id="smtp_port" name="smtp_port" maxlength=6 placeholder="smtp port">
+                    <label for="smtp_port">Port SMTP</label>
+                    <input id="smtp_port" name="smtp_port" maxlength=6 placeholder="Port SMTP">
                   </div>
                   <div class="input-group" id="smtp-group">
-                    <label for="smtp_login">SMTP login</label>
-                    <input id="smtp_login" name="smtp_login" maxlength=32 placeholder="smtp login email">
+                    <label for="smtp_login">Akun SMTP</label>
+                    <input id="smtp_login" name="smtp_login" maxlength=32 placeholder="Surel akun SMTP">
                   </div>
                   <div class="input-group" id="smtp-group">
-                    <label for="SMTP_Pass">SMTP password</label>
-                    <input id="SMTP_Pass" name="SMTP_Pass" maxlength=32 placeholder="smtp password">
+                    <label for="SMTP_Pass">Sandi SMTP</label>
+                    <input id="SMTP_Pass" name="SMTP_Pass" maxlength=32 placeholder="Kata sandi SMTP">
                   </div>
                   <div class="input-group" id="ftp-group">
-                    <label for="smtp_email">SMTP email</label>
-                    <input id="smtp_email" name="smtp_email" maxlength=64 placeholder="smtp email to">
+                    <label for="smtp_email">Tujuan surel</label>
+                    <input id="smtp_email" name="smtp_email" maxlength=64 placeholder="Alamat penerima">
                   </div>
                   <br>
-                  <div class="subheader">Authentication settings</div>
+                  <div class="subheader">Autentikasi</div>
                   <div class="input-group" id="auth-group">
-                      <label for="Auth_Name">Web login</label>
-                      <input id="Auth_Name" name="Auth_Name" maxlength=32 placeholder="Authentication user name">
+                      <label for="Auth_Name">Akun web</label>
+                      <input id="Auth_Name" name="Auth_Name" maxlength=32 placeholder="Nama pengguna">
                   </div>
                   <div class="input-group" id="auth-group">
-                      <label for="Auth_Pass">Web password</label>
-                      <input id="Auth_Pass" name="Auth_Pass" maxlength=32 placeholder="Authentication password">
+                      <label for="Auth_Pass">Sandi web</label>
+                      <input id="Auth_Pass" name="Auth_Pass" maxlength=32 placeholder="Kata sandi pengguna">
                   </div>
                   <div class="input-group" id="auth-group">
-                    <label for="useHttps">Use HTTPS</label>
+                    <label for="useHttps">Gunakan HTTPS</label>
                     <div class="switch">
                       <input id="useHttps" type="checkbox">
-                      <label title="Use HTTPS to access app" class="slider" for="useHttps"></label>
+                      <label title="Akses aplikasi melalui HTTPS" class="slider" for="useHttps"></label>
                     </div>
                   </div>
                   <div class="input-group" id="auth-group">
-                    <label for="useSecure">Check Certs</label>
+                    <label for="useSecure">Periksa sertifikat</label>
                     <div class="switch">
                       <input id="useSecure" type="checkbox">
-                      <label title="Check remote servers certificate" class="slider" for="useSecure"></label>
+                      <label title="Periksa sertifikat server tujuan" class="slider" for="useSecure"></label>
                     </div>
                   </div>
                 </div>
@@ -936,51 +1080,51 @@
           </div>
           <section id="footer">
             <div class="info-group center">
-                <label for="fw_version">Version</label>
+                <label for="fw_version">Versi</label>
                 <div id="fw_version" class="info displayonly">&nbsp;</div>
             </div>
             <div class="info-group center">
-                <label for="llevel">Ambient&nbsp;Light</label>
+                <label for="llevel">Cahaya</label>
                 <div id="llevel" class="info displayonly">&nbsp;</div>
             </div>
             <div class="info-group center">
-                <label for="night">Night&nbsp;Time</label>
+                <label for="night">Malam</label>
                 <div id="night" class="info displayonly">&nbsp;</div>
             </div>
             <div class="info-group center">
-                <label for="atemp">Camera&nbsp;Temp</label>
+                <label for="atemp">Suhu kamera</label>
                 <div id="atemp" class="info displayonly">&nbsp;</div>
             </div>
             <div class="info-group center">
-                <label for="battv">Battery&nbsp;Voltage</label>
+                <label for="battv">Baterai</label>
                 <div id="battv" class="info displayonly">&nbsp;</div>
             </div>
             <div class="info-group center">
-                <label for="clock">&nbsp;Camera&nbsp;local&nbsp;time</label>
+                <label for="clock">Waktu kamera</label>
                 <div id="clock" class="info displayonly">&nbsp;</div>
             </div>
             <div class="info-group center">
-                <label for="up_time">Up&nbsp;time</label>
+                <label for="up_time">Lama aktif</label>
                 <div id="up_time" class="info displayonly">&nbsp;</div>
             </div>
             <div class="info-group center">
-                <label for="wifi_rssi">Signal&nbsp;Strength</label>
+                <label for="wifi_rssi">Sinyal</label>
                 <div id="wifi_rssi" class="info displayonly">&nbsp;</div>
             </div>
             <div class="info-group center">
-                <label for="free_heap">Free&nbsp;heap</label>
+                <label for="free_heap">Heap bebas</label>
                 <div id="free_heap" class="info displayonly">&nbsp;</div>
             </div>
             <div class="info-group center">
-                <label for="free_psram">Free&nbsp;PSRAM</label>
+                <label for="free_psram">PSRAM bebas</label>
                 <div id="free_psram" class="info displayonly">&nbsp;</div>
             </div>
             <div class="info-group center">
-                <label for="free_bytes">Free&nbsp;SD</label>
+                <label for="free_bytes">Sisa SD</label>
                 <div id="free_bytes" class="info displayonly">&nbsp;</div>
             </div>
             <div class="info-group center">
-                <label for="total_bytes">Total&nbsp;SD</label>
+                <label for="total_bytes">Total SD</label>
                 <div id="total_bytes" class="info displayonly">&nbsp;</div>
             </div>
           </section>
@@ -993,44 +1137,44 @@
       <br>
       <div class="grid-cols4">
         <div class="input-group" id="dbg-group" style="text-align: left">
-          <label for="dbgVerbose" class="header" title="Set verbose logging">Verbose:</label>
+          <label for="dbgVerbose" class="header" title="Atur rincian log">Log rinci</label>
         </div>
         <div class="input-group" id="dbg-group" style="text-align: right">
           <div class="switch">
             <input id="dbgVerbose" type="checkbox">
-            <label title="Outputs additional information to log" class="slider" for="dbgVerbose"></label>
+            <label title="Sertakan informasi tambahan pada log" class="slider" for="dbgVerbose"></label>
           </div>
         </div>
         <br>
         <div>
           <svg>
             <rect class="buttonRect" tabindex="0"/>
-            <text id="showsys" class="midText">System</text>
+            <text id="showsys" class="midText">Sistem</text>
           </svg>
         </div>
         <div style="grid-column: span 4"><br></div>
         <div>
           <svg>
             <rect class="buttonRect" tabindex="0"/>
-            <text class="local" id="refreshLog">Refresh Log</text>
+            <text class="local" id="refreshLog">Muat ulang</text>
           </svg>
         </div>
         <div>
           <svg>
             <rect class="buttonRect" tabindex="0"/>
-            <text class="local" id="clearLog">Clear Log</text>
+            <text class="local" id="clearLog">Hapus log</text>
           </svg>
         </div>
         <div>
           <svg>
             <rect class="buttonRect" tabindex="0"/>
-            <text id="save" class="midText">Save</text>
+            <text id="save" class="midText">Simpan</text>
           </svg>
         </div>
         <div>
           <svg>
             <rect class="buttonRect" tabindex="0"/>
-            <text id="reset" class="midText">Reboot ESP</text>
+            <text id="reset" class="midText">Mulai ulang ESP</text>
           </svg>
         </div>
       </div>
@@ -1041,68 +1185,68 @@
 
     <div id="EditConfig" class="tabcontent">
       <br>
-      <div class="header">Control</div>
+      <div class="header">Kendali sistem</div>
       <br>
       <div class="grid-cols4">
         <div>
           <svg>
             <rect class="buttonRect" tabindex="0"/>
-            <text id="save" class="midText">Save</text>
+            <text id="save" class="midText">Simpan</text>
           </svg>
         </div>
         <div>
           <svg>
             <rect class="buttonRect" tabindex="0"/>
-            <text id="reset" class="midText">Reboot ESP</text>
+            <text id="reset" class="midText">Mulai ulang ESP</text>
           </svg>
         </div>
         <div>
           <svg>
             <rect class="buttonRect" tabindex="0"/>
-            <text id="deldata" class="midText">Reload /data</text>
+            <text id="deldata" class="midText">Muat /data</text>
           </svg>
         </div>
         <div>
           <svg>
             <rect class="buttonRect" tabindex="0"/>
-            <text id="clear" class="midText">Clear NVS</text>
+            <text id="clear" class="midText">Hapus NVS</text>
           </svg>
         </div>
         <div class="cfgTitle">
           <br>
-          <div class="header">Settings</div>
-          <div class="subheader">Press a button to view or modify settings (changed values are not validated)</div>
-          <div class="subheader">Press Save button to make changes permanent</div>
+          <div class="header">Pengaturan</div>
+          <div class="subheader">Pilih kategori untuk melihat atau mengubah pengaturan. Periksa nilai sendiri sebelum menyimpan.</div>
+          <div class="subheader">Klik Simpan untuk menyimpan perubahan secara permanen.</div>
           <br>
         </div>
         <div>
           <svg>
             <rect class="buttonRect" tabindex="0"/>
-            <text class="local midText" id="wifi">Network</text>
+            <text class="local midText" id="wifi">Jaringan</text>
           </svg>
         </div>
         <div>
           <svg>
             <rect class="buttonRect" tabindex="0"/>
-            <text class="local midText" id="peripherals">Peripherals</text>
+            <text class="local midText" id="peripherals">Periferal</text>
           </svg>
         </div>
         <div id="RCconfigBtn" class="hidden">
           <svg>
             <rect class="buttonRect" tabindex="0"/>
-            <text class="local midText" id="RCconfig">RC Config</text>
+            <text class="local midText" id="RCconfig">Kendali RC</text>
           </svg>
         </div>
         <div id="SVconfigBtn" class="hidden">
           <svg>
             <rect class="buttonRect" tabindex="0"/>
-            <text class="local midText" id="SVconfig">Servos</text>
+            <text class="local midText" id="SVconfig">Servo</text>
           </svg>
         </div>
         <div id="PGconfigBtn" class="hidden">
           <svg>
             <rect class="buttonRect" tabindex="0"/>
-            <text class="local midText" id="PGconfig">PG Control</text>
+            <text class="local midText" id="PGconfig">Fotogrametri</text>
           </svg>
         </div>
       </div>
@@ -1118,43 +1262,43 @@
     <script>
       'use strict'
 
-      let refreshInterval = 5000;
-      let heartbeatInterval = 5000;
-      let cameraModel = "Auxil";
-      let firstCall = true;
-      let appClock = Math.ceil(Date.now() / 1000);
-      let sustainId = "1";
-      let RCmode = false;
-      let showRC = false;
-      let wsInd = 0;
+      let jedaPembaruan = 5000;
+      let jedaSinyal = 5000;
+      let modelKamera = "Auxil";
+      let panggilanPertama = true;
+      let jamPerangkat = Math.ceil(Date.now() / 1000);
+      let idSesiSiaran = "1";
+      let modeKendali = false;
+      let tampilkanKendali = false;
+      let indeksSoket = 0;
 
-      // following set from app
-      let maxSteerAngle = 45;   // max steering angle in degrees from straightahead
-      let maxDutyCycle = 100;   // maximum motor duty cycle % (speed)
-      let minDutyCycle = 10;    // minimum motor duty cycle % needed to operate motor
-      let allowReverse = true;  // set false if reverse motion not required
-      let autoControl = true;   // stop motor or center the steering if control not active
-      let servoCenter = 90;     // angle in degrees where servo is centered (SG90 style)
+      // berikut set dari aplikasi
+      let batasSudutKemudi = 45;   // maksimal sudut kemudi dalam derajat dari straightahead
+      let siklusKerjaMaksimum = 100;   // siklus tugas motorik maksimum % (kecepatan)
+      let siklusKerjaMinimum = 10;    // siklus tugas motorik minimum % dibutuhkan untuk mengoperasikan motor
+      let izinkanMundur = true;  // Gunakan false jika gerak mundur tidak diperlukan
+      let kendaliOtomatis = true;   // Hentikan motor atau pusatkan kemudi jika kendali tidak aktif
+      let titikTengahServo = 90;     // sudut dalam derajat di mana servo berpusat (gaya SG90)
 
-      // shorter the waitTime, more responsive RC but more load on ESP32
-      let waitTime = 20;        // minimum wait in ms between controller updates
+      // Lebih pendek waktu tunggu, lebih responsif RC tetapi lebih banyak beban pada ESP32
+      let waktuTunggu = 20;        // tunggu minimum di ms antara pemutakhiran controller
 
 
       function appInit() {
       }
 
-      async function processStatus(dest, key, value, fromUser = true) {
-      // process change to status value
+      async function processStatus(dest, kunci, isiNilai, fromUser = true) {
+      // proses ubah ke nilai status
       switch (dest) {
         case ID:
-          // operation based on ID
-          switch (key) {
+          // operasi berdasarkan ID
+          switch (kunci) {
             case "wifi":
               getConfig("0");
               break;
             case "hostName":
-              document.title = value;
-              if (fromUser) sendControl(key, value);
+              document.title = isiNilai;
+              if (fromUser) sendControl(kunci, isiNilai);
               break;
             case "clearLog":
               clearLog();
@@ -1163,127 +1307,127 @@
               getLog();
               break;
             case "logType":
-              logType = value;
-              sendControl(key, value);
+              jenisLog = isiNilai;
+              sendControl(kunci, isiNilai);
               return;
             case "refreshVal":
-              refreshInterval = Number(value) * 1000;
+              jedaPembaruan = Number(isiNilai) * 1000;
               break;
             case "heartbeatRC":
-              heartbeatInterval = Number(value) * 1000;
+              jedaSinyal = Number(isiNilai) * 1000;
               break;
             case "clockUTC":
-              appClock = value;
-              checkTime(value);
+              jamPerangkat = isiNilai;
+              checkTime(isiNilai);
               break;
             case "peripherals":
               getConfig("0123");
               break;
             case "RCconfig":
-              doLoadStatus = false;
+              muatStatusAwal = false;
               getConfig("01234");
               break;
             case "SVconfig":
-              doLoadStatus = false;
+              muatStatusAwal = false;
               getConfig("0123456");
               break;
             case "PGconfig":
-              doLoadStatus = false;
+              muatStatusAwal = false;
               getConfig("012345");
               break;
             case "delete":
             case "uploadMove":
             case "upload":
-              sdFile(key, value);
+              sdFile(kunci, isiNilai);
               break;
             case "timezoneSel":
-              fromUser = setTz(value);
+              fromUser = setTz(isiNilai);
               break;
             case "RCactive":
-              Number(value) ? show($('#RCconfigBtn')) : hide($('#RCconfigBtn'));
+              Number(isiNilai) ? show($('#RCconfigBtn')) : hide($('#RCconfigBtn'));
               break;
             case "maxSteerAngle":
-              updateMaxSteerAngle(value);
+              updateMaxSteerAngle(isiNilai);
               break;
             case "maxDutyCycle":
-              updateMaxDutyCycle(value);
+              updateMaxDutyCycle(isiNilai);
               break;
             case "minDutyCycle":
-              minDutyCycle = value;
+              siklusKerjaMinimum = isiNilai;
               break;
             case "servoCenter":
-              servoCenter = value;
+              titikTengahServo = isiNilai;
               break;
             case "allowReverse":
-              allowReverse = Number(value) > 0;
-              updateMaxDutyCycle(maxDutyCycle, true);
+              izinkanMundur = Number(isiNilai) > 0;
+              updateMaxDutyCycle(siklusKerjaMaksimum, true);
               break;
             case "autoControl":
-              autoControl = Number(value) > 0;
+              kendaliOtomatis = Number(isiNilai) > 0;
               break;
             case "PGactive":
-              Number(value) ? show($('#PGconfigBtn')) : hide($('#PGconfigBtn'));
+              Number(isiNilai) ? show($('#PGconfigBtn')) : hide($('#PGconfigBtn'));
               break;
             case "SVactive":
-              Number(value) ? show($('#SVconfigBtn')) : hide($('#SVconfigBtn'));
+              Number(isiNilai) ? show($('#SVconfigBtn')) : hide($('#SVconfigBtn'));
               break;
             case "waitTime":
-              waitTime = value;
+              waktuTunggu = isiNilai;
               break;
             case "AtakePhotos":
-              if (fromUser) wsAuxSend("G1", wsInd);
+              if (fromUser) wsAuxSend("G1", indeksSoket);
               break;
             case "BabortPhotos":
-              if (fromUser) wsAuxSend("G0", wsInd);
+              if (fromUser) wsAuxSend("G0", indeksSoket);
               break;
             case "AuxIP":
               return; // ignored
             case "save":
-              await sleep(600); // allow last input to debounce
+              await sleep(600); // ijinkan masukan terakhir ke debounce
               break;
           }
           
-          const targetElement = $('#' + key);
-          if (fromUser && targetElement && !targetElement.classList.contains("local")) {
-            debounceSendControl(key, value);
+          const targetElemen = $('#' + kunci);
+          if (fromUser && targetElemen && !targetElemen.classList.contains("local")) {
+            kirimKendaliTertunda(kunci, isiNilai);
           }
           break;
           
-        case CLASS:
-          // operations based on class
-          if (key.startsWith("quick-nav")) {
-            navigation(value);
-          } else if (key === "pin-menu") {
+        case KELAS:
+          // operasi berdasarkan kelas
+          if (kunci.startsWith("quick-nav")) {
+            navigation(isiNilai);
+          } else if (kunci === "pin-menu") {
             pinMenu();
           }
           break;
       }
     }
 
-      /************** menu functions ****************/
+      /************** fungsi menu ****************/
 
-      function changeRange(id, min, max, val, isX = false) {
-        // set parameters for range slider
-        const range = $('#'+id);
-        range.min = min;
-        range.max = max;
-        range.value = val;
-        range.parentElement.children.rangeMin.innerHTML = isX ? (parseInt(min)+1)+'x' : min;
-        range.parentElement.children.rangeMax.innerHTML = isX ? (parseInt(max)+1)+'x' : max;
+      function changeRange(id, min, max, nilai, isX = false) {
+        // Atur parameter penggeser
+        const rentang = $('#'+id);
+        rentang.min = min;
+        rentang.max = max;
+        rentang.value = nilai;
+        rentang.parentElement.children.rangeMin.innerHTML = isX ? (parseInt(min)+1)+'x' : min;
+        rentang.parentElement.children.rangeMax.innerHTML = isX ? (parseInt(max)+1)+'x' : max;
       }
 
-      function navigation(key) {
-        const i = $('#'+key); // the clicked icon
-        const m = $('#'+i.getAttribute('name')); // the associated menu
+      function navigation(kunci) {
+        const i = $('#'+kunci); // ikon yang diklik
+        const m = $('#'+i.getAttribute('name')); // menu yang terkait
 
-        // toggle selected icon as active, others inactive
+        // ubah ikon yang dipilih sebagai aktif, yang lain tidak aktif
         i.classList.toggle('active');
-        $$('nav.quick-nav:not(#'+i.id+')').forEach(el => {el.classList.remove('active')});
+        $$('nav.quick-nav:not(#'+i.id+')').forEach(elemen => {elemen.classList.remove('active')});
 
-        // toggle menu attached to icon as active, others inactive
+        // ubah menu yang dilampirkan ke ikon sebagai aktif, yang lain tidak aktif
         m.classList.toggle('active');
-        $$('nav.panel:not(#'+m.id+')').forEach(el => {el.classList.remove('active')});
-        m.querySelector('.menu-action').checked = isActive(i); // open if icon toggled active, close if not
+        $$('nav.panel:not(#'+m.id+')').forEach(elemen => {elemen.classList.remove('active')});
+        m.querySelector('.menu-action').checked = isActive(i); // buka jika ikon ditombol aktif, tutup bila tidak
 
         if (isActive(i)) {
           $('#menu-selector').classList.remove('menu-closed');
@@ -1295,26 +1439,26 @@
       }
 
       function pinMenu() {
-        // toggle menu pinned status
+        // status disematkan pada menu
         if ($('#menu-container').classList.contains('menu-pinned')) {
-          $$('.menu-pinned').forEach(el => {
-            el.classList.remove('menu-pinned');
-            el.classList.add('menu-floating');
+          $$('.menu-pinned').forEach(elemen => {
+            elemen.classList.remove('menu-pinned');
+            elemen.classList.add('menu-floating');
           });
         } else {
-          $$('.menu-floating').forEach(el => {
-            el.classList.remove('menu-floating');
-            el.classList.add('menu-pinned');
+          $$('.menu-floating').forEach(elemen => {
+            elemen.classList.remove('menu-floating');
+            elemen.classList.add('menu-pinned');
           });
         }
       }
 
 
-      /************* user selection functions ************/
+      /************* fungsi seleksi pengguna ************/
 
-      function sendAll(key, val) {
-        sendControl(key, val);
-        if (wsSkt[0] != null) wsSkt[0].send('C' + key + '=' + val);
+      function sendAll(kunci, nilai) {
+        sendControl(kunci, nilai);
+        if (soketWeb[0] != null) soketWeb[0].send('C' + kunci + '=' + nilai);
       }
 
       function configStatus(refresh) {}
@@ -1323,33 +1467,33 @@
 
       /************** RC ****************/
 
-      function updateMaxSteerAngle(val) {
-        if (maxSteerAngle != val) maxSteerAngle = val;
+      function updateMaxSteerAngle(nilai) {
+        if (batasSudutKemudi != nilai) batasSudutKemudi = nilai;
       }
 
-      function updateMaxDutyCycle(val, force = false) {
-        if (maxDutyCycle != val || force) maxDutyCycle = val;
+      function updateMaxDutyCycle(nilai, force = false) {
+        if (siklusKerjaMaksimum != nilai || force) siklusKerjaMaksimum = nilai;
       }
 
-      function wsAuxSend(msg, index) {
-        if (wsSkt[index] && wsSkt[index].readyState === WebSocket.OPEN) wsSkt[wsInd].send(msg);
-        else alert("Lost connection to " + wsServers[wsInd]);
+      function wsAuxSend(msg, indeks) {
+        if (soketWeb[indeks] && soketWeb[indeks].readyState === WebSocket.OPEN) soketWeb[indeksSoket].send(msg);
+        else alert("Sambungan terputus ke " + daftarPeladenSoket[indeksSoket]);
       }
 
       /***************************************************************************/
 
-      // config for common script - leave as is
-      const doCustomInit = false;
-      const doInitWebSocket = false;
-      let doLoadStatus = true;
-      const doRefreshTimer = false;
-      const doCustomSync = false;
-      const doHeartbeat = false;
-      const doInitSSE = true;
+      // konfigurasi untuk skrip umum - cuti seperti
+      const inisialisasiKhusus = false;
+      const aktifkanWebSocket = false;
+      let muatStatusAwal = true;
+      const aktifkanPembaruan = false;
+      const sinkronisasiKhusus = false;
+      const aktifkanSinyalBerkala = false;
+      const aktifkanSSE = true;
 
-      const scriptElement = document.createElement('script');
-      scriptElement.src = (window.location.protocol === "file:") ? '../../CommonMaster/common.js' : '/web?common.js';
-      document.body.appendChild(scriptElement);
+      const elemenSkrip = document.createElement('script');
+      elemenSkrip.src = (window.location.protocol === "file:") ? './common.js' : '/web?common.js';
+      document.body.appendChild(elemenSkrip);
 
       window.addEventListener('load', function() {
         initialise();

@@ -1,22 +1,11 @@
-/* 
- Detect movement in sequential images using background subtraction.
- 
- Very small (96x96) bitmaps are used both to provide image smoothing to reduce spurious motion changes 
- and to enable rapid processing
- Bitmaps can either be color or grayscale. Color requires triple memory
- of grayscale and more processing.
+/*
+Bandingkan bingkai berurutan pada citra 96 × 96. RGB membutuhkan
+tiga kali ruang penyimpanan skala abu-abu. Pada FPS tinggi selisih antarbingkai
+mengecil sehingga kepekaan mungkin perlu dinaikkan. Perubahan resolusi OV2640
+dapat memicu deteksi palsu. Model opsional menyaring gerak menurut kelas objek
+yang dilatih, misalnya orang, hewan, atau kendaraan.
 
- The amount of change between images will depend on frame rate.
- A faster frame rate will need a higher sensitivity
-
- When frame size is changed the OV2640 outputs a few glitched frames whilst it 
- makes the transition. These could be interpreted as spurious motion.
-
- Machine Learning can be incorporated to further discriminate when motion detection 
- has occurred by classifying whether the object in the frame is of a particular
- type of interest, eg a human, animal, vehicle etc. 
- 
- s60sc 2020, 2023, 2025
+s60sc 2020, 2023, 2025
 */
 
 #include "appGlobals.h"
@@ -27,34 +16,34 @@
 #include TINY_ML_LIB
 #endif
 
-#define INACTIVE_COLOR 96 // color for inactive motion pixel
-#define JPEG_QUAL 80 // % quality for generated motion detect jpeg
+#define INACTIVE_COLOR 96 // Warna piksel tanpa gerakan
+#define JPEG_QUAL 80 // Persentase kualitas JPEG hasil deteksi gerak
   
-// motion recording parameters
-bool dbgMotion = false;
-int detectMotionFrames = 5; // min sequence of changed frames to confirm motion 
-int detectNightFrames = 10; // frames of sequential darkness to avoid spurious day / night switching
-// define region of interest, ie exclude top and bottom of image from movement detection if required
-// divide image into detectNumBands horizontal bands, define start and end bands of interest, 1 = top
-int detectNumBands = 10;
-int detectStartBand = 3;
-int detectEndBand = 8; // inclusive
-int detectChangeThreshold = 15; // min difference in pixel comparison to indicate a change
-uint8_t colorDepth; // set by depthColor config
-bool mlUse = false; // whether to use ML for motion detection, requires INCLUDE_TINYML to be true
-float mlProbability = 0.8f; // minimum probability (0.0 - 1.0) for positive classification
+// parameter rekaman gerak
+bool debugGerakan = false;
+int deteksiGerakanBingkaiTotal = 5; // urutan min dari bingkai berubah untuk mengkonfirmasi gerak 
+int deteksiMalamBingkaiTotal = 10; // bingkai kegelapan sequential untuk menghindari pergantian hari / malam
+// Tentukan area deteksi dengan mengecualikan bagian atas dan bawah gambar bila perlu
+// bagi gambar ke mendeteksi Band horizontal Nomor, definisikan awal dan akhir band bunga, 1 = atas
+int deteksiJumlahZona = 10;
+int deteksiAwalJalur = 3;
+int deteksiAkhirJalur = 8; // inclusive
+int deteksiPerubahanAmbang = 15; // perbedaan min dalam perbandingan piksel untuk mengindikasikan sebuah perubahan
+uint8_t warnaKedalaman; // Ditentukan oleh pengaturan kedalaman warna
+bool mlGunakan = false; // apakah menggunakan ML untuk deteksi gerak, membutuhkan INCLUDE_TINYML bernilai true
+float mlProbabilitas = 0.8f; // probabilitas minimum (0.0 - 1.0) untuk klasifikasi positif
 
-uint8_t lightLevel; // Current ambient light level 
-uint8_t nightSwitch = 20; // initial white level % for night/day switching
-float motionVal = 8.0f; // initial motion sensitivity setting
-uint8_t* motionJpeg = nullptr;
-size_t motionJpegLen = 0;
+uint8_t lightLevel; // Aras cahaya lingkungan saat ini 
+uint8_t sakelarMalam = 20; // tingkat putih awal % untuk pergantian malam/hari
+float nilaiGerak = 8.0f; // pengaturan sensitivitas gerak awal
+uint8_t* jpegGerakan = nullptr;
+size_t gerakanJpegPanjang = 0;
 
 #if INCLUDE_NEW_JPG
-// use esp_new_jpeg library instead of built in
-// uses more memory as not hard coded into ROM
-// download latest repo from https://components.espressif.com/components/espressif/esp_new_jpeg
-// convert to arduino library as per https://github.com/s60sc/ESP32-CAM_MJPEG2SD/discussions/661#discussioncomment-14507339
+// gunakan esp_new_jpeg library daripada dibangun di
+// menggunakan lebih banyak memori sebagai tidak hard dikodekan ke dalam ROM
+// Unduh dari https://components.espressif.com/components/espressif/esp_new_jpeg
+// Konversi menjadi pustaka Arduino mengikuti https://github.com/s60sc/ESP32-CAM_MJPEG2SD/discussions/661#discussioncomment-14507339
 #include "esp_jpeg_dec.h"
 #include "esp_jpeg_enc.h"
 
@@ -66,106 +55,106 @@ struct esp_jpeg_stream {
 };
 typedef struct esp_jpeg_stream* esp_jpeg_stream_handle_t;
 
-static void jpgReduce(int inWidth, int inHeight, uint8_t downsize, int* outWidth, int* outHeight);
+static void jpgReduce(int masukLebar, int masukTinggi, uint8_t downsize, int* keluarLebar, int* keluarTinggi);
 static bool jpg2rgbOpen(esp_jpeg_stream_handle_t jpegHandle, uint16_t width, uint16_t height);
-static bool jpg2rgb(esp_jpeg_stream_handle_t jpegHandle, uint8_t* inputBuf, int inputLen, uint8_t* outputBuf);
+static bool jpg2rgb(esp_jpeg_stream_handle_t jpegHandle, uint8_t* wadahMasukan, int panjangMasukan, uint8_t* wadahKeluaran);
 static bool jpg2rgbClose(esp_jpeg_stream_handle_t jpegHandle);
-static size_t rgb2jpg(uint8_t* rgb888, int width, int height, int qual, uint8_t* outputBuf);
+static size_t rgb2jpg(uint8_t* rgb888, int width, int height, int mutu, uint8_t* wadahKeluaran);
 #else
-// built in
-static bool jpg2rgb(const uint8_t* src, size_t src_len, uint8_t* out, uint8_t scale);
+// dibangun dalam
+static bool jpg2rgb(const uint8_t* src, size_t src_Panjang, uint8_t* keluar, uint8_t scale);
 #endif
 
 /**********************************************************************************/
 
-bool isNight(uint8_t nightSwitch) {
-  // Check if night time for suspending recording or for switching relay if enabled.
-  static bool nightTime = false;
+bool isNight(uint8_t sakelarMalam) {
+  // Periksa apakah waktu malam untuk menghentikan rekaman atau untuk mengubah relay jika diaktifkan.
+  static bool waktuMalam = false;
   static uint16_t nightCnt = 0;
   
-  // Read the global lightLevel variable once to ensure consistent evaluation.
-  const uint8_t currentLight = lightLevel;
+  // Baca variabel global LightLevel sekali untuk memastikan evaluasi yang konsisten.
+  const uint8_t cahayaSaatIni = lightLevel;
   
-  // Prevent invalid debounce periods that cause immediate state changes.
-  const uint16_t safeNightFrames = (detectNightFrames > 0) ? static_cast<uint16_t>(detectNightFrames) : 1;
+  // Mencegah periode debounce yang tidak valid yang menyebabkan perubahan keadaan langsung.
+  const uint16_t amanModeMalamBingkaiTotal = (deteksiMalamBingkaiTotal > 0) ? static_cast<uint16_t>(deteksiMalamBingkaiTotal) : 1;
 
-  if (nightTime) {
-    if (currentLight > nightSwitch) {
+  if (waktuMalam) {
+    if (cahayaSaatIni > sakelarMalam) {
       if (nightCnt > 0) {
-        nightCnt--; // Decrement the debounce counter.
+        nightCnt--; // Mendeduksi counter.
       }
       if (nightCnt == 0) {
-        nightTime = false; // Transition to day time.
+        waktuMalam = false; // Transisi ke waktu hari.
         LOG_INF("Day time");
       }
     } else {
-      nightCnt = safeNightFrames; // Maintain night state and reset the debounce counter.
+      nightCnt = amanModeMalamBingkaiTotal; // Pertahankan keadaan malam dan atur ulang penghitung debounce.
     }
   } else {
-    if (currentLight < nightSwitch) {
-      nightCnt++; // Increment the debounce counter.
-      if (nightCnt > safeNightFrames) {
-        nightTime = true; // Transition to night time.
-        nightCnt = safeNightFrames; // Reset counter to the maximum debounce value.
+    if (cahayaSaatIni < sakelarMalam) {
+      nightCnt++; // Masukkan penghitung debounce.
+      if (nightCnt > amanModeMalamBingkaiTotal) {
+        waktuMalam = true; // Transisi ke waktu malam.
+        nightCnt = amanModeMalamBingkaiTotal; // Reset counter ke nilai debounce maksimum.
         LOG_INF("Night time");
       }
     } else {
       if (nightCnt > 0) {
-        nightCnt--; // Decrement the debounce counter on a false alarm.
+        nightCnt--; // Membongkar debounce counter pada alarm palsu.
       }
     }
   } 
-  return nightTime;
+  return waktuMalam;
 }
 
-// Bilinear interpolation of four neighboring pixels using 16 bit fixed point fractions
+// Interpolasi Bilinear dari empat piksel tetangga menggunakan 16 bit pecahan titik tetap
 static inline uint8_t interpolatePixel(
     uint8_t a, uint8_t b, uint8_t c, uint8_t d,
     uint32_t xFrac8, uint32_t yFrac8)
 {
     constexpr uint32_t FRACTION_TO_8BIT_SHIFT = 8;
-    constexpr uint32_t ROUNDING_OFFSET = 0x8000; // midpoint rounding for 16-bit fixed-point
+    constexpr uint32_t ROUNDING_OFFSET = 0x8000; // titik tengah bulat untuk 16-bit titik tetap
     constexpr int32_t MIN_COLOR_VALUE = 0;
     constexpr int32_t MAX_COLOR_VALUE = 255;
     constexpr uint32_t FIXED_POINT_SHIFT = 16;
 
-    // Convert 8-bit samples to signed 32-bit for arithmetic
-    const int32_t val_a = a;
-    const int32_t val_b = b;
-    const int32_t val_c = c;
-    const int32_t val_d = d;
+    // Ubah sampel 8-bit ke signed 32-bit untuk aritmatika
+    const int32_t nilaiSingkat_A = a;
+    const int32_t nilaiSingkat_B = b;
+    const int32_t nilaiSingkat_C = c;
+    const int32_t nilaiSingkat_D = d;
 
-    // Convert fractional inputs to signed 32-bit
+    // Ubah masukan pecahan ke signed 32-bit
     const int32_t xFrac = static_cast<int32_t>(xFrac8);
     const int32_t yFrac = static_cast<int32_t>(yFrac8);
 
-    // Horizontal deltas for top and bottom rows
-    const int32_t diff_ab = val_b - val_a;
-    const int32_t diff_cd = val_d - val_c;
+    // delta horisontal untuk baris atas dan bawah
+    const int32_t beda_Ab = nilaiSingkat_B - nilaiSingkat_A;
+    const int32_t beda_Cd = nilaiSingkat_D - nilaiSingkat_C;
 
-    // Horizontal interpolation of top and bottom rows in 8-bit fixed-point
-    const int32_t top = (val_a << FRACTION_TO_8BIT_SHIFT) + diff_ab * xFrac;
-    const int32_t bot = (val_c << FRACTION_TO_8BIT_SHIFT) + diff_cd * xFrac;
+    // Interpolasi horisontal dari baris atas dan bawah dalam titik-tetap 8 bit
+    const int32_t top = (nilaiSingkat_A << FRACTION_TO_8BIT_SHIFT) + beda_Ab * xFrac;
+    const int32_t bot = (nilaiSingkat_C << FRACTION_TO_8BIT_SHIFT) + beda_Cd * xFrac;
 
-    // Vertical interpolation between top and bottom
-    const int32_t diffY = bot - top;
-    const int32_t res = (top << FRACTION_TO_8BIT_SHIFT) + (diffY * yFrac);
+    // Interpolasi vertikal antara atas dan bawah
+    const int32_t bedaY = bot - top;
+    const int32_t hasilOperasi = (top << FRACTION_TO_8BIT_SHIFT) + (bedaY * yFrac);
 
-    // Convert back to 8-bit with rounding
-    const int32_t final_val = (res + ROUNDING_OFFSET) >> FIXED_POINT_SHIFT;
+    // Ubah kembali ke 8 bit dengan membulatkan
+    const int32_t final_NilaiSingkat = (hasilOperasi + ROUNDING_OFFSET) >> FIXED_POINT_SHIFT;
 
-    // Clamp to valid color range
+    // Jepit ke jangkauan warna yang valid
     return static_cast<uint8_t>(
-        final_val > MAX_COLOR_VALUE ? MAX_COLOR_VALUE :
-        (final_val < MIN_COLOR_VALUE ? MIN_COLOR_VALUE : final_val));
+        final_NilaiSingkat > MAX_COLOR_VALUE ? MAX_COLOR_VALUE :
+        (final_NilaiSingkat < MIN_COLOR_VALUE ? MIN_COLOR_VALUE : final_NilaiSingkat));
 }
 
-// Rescales an image using bilinear interpolation with fixed-point stepping
-static void rescaleImage(const uint8_t* __restrict input, int inputWidth, int inputHeight,
-    uint8_t* __restrict output, int outputWidth, int outputHeight,
-    uint8_t colorDepth)
+// Skalakan ulang gambar menggunakan interpolasi bilinear dengan langkah melangkah titik tetap
+static void rescaleImage(const uint8_t* __restrict input, int lebarMasukan, int tinggiMasukan,
+    uint8_t* __restrict output, int lebarKeluaran, int tinggiKeluaran,
+    uint8_t warnaKedalaman)
 {
-    // Minimum valid parameters and fixed-point constants
+    // Parameter minimum valid dan konstanta titik tetap
     constexpr int MIN_VALID_DIMENSION = 1;
     constexpr int MIN_VALID_COLOR_DEPTH = 1;
     constexpr uint32_t FIXED_POINT_SHIFT = 16;
@@ -174,307 +163,307 @@ static void rescaleImage(const uint8_t* __restrict input, int inputWidth, int in
     constexpr uint8_t RGB_COLOR_DEPTH = 3;
     constexpr uint32_t ADJACENT_PIXEL_OFFSET = 1;
 
-    // Reject invalid buffers or dimensions
+    // Tolak penyangga atau dimensi tidak valid
     if (!input || !output ||
-        inputWidth < MIN_VALID_DIMENSION || inputHeight < MIN_VALID_DIMENSION ||
-        outputWidth < MIN_VALID_DIMENSION || outputHeight < MIN_VALID_DIMENSION ||
-        colorDepth < MIN_VALID_COLOR_DEPTH) {
+        lebarMasukan < MIN_VALID_DIMENSION || tinggiMasukan < MIN_VALID_DIMENSION ||
+        lebarKeluaran < MIN_VALID_DIMENSION || tinggiKeluaran < MIN_VALID_DIMENSION ||
+        warnaKedalaman < MIN_VALID_COLOR_DEPTH) {
         return;
     }
 
-    // Fast path: identical dimensions → direct copy
-    if (inputWidth == outputWidth && inputHeight == outputHeight) {
+    // Path cepat: dimensi identik → salinan langsung
+    if (lebarMasukan == lebarKeluaran && tinggiMasukan == tinggiKeluaran) {
         if (input != output) {
             const size_t totalBytes =
-                static_cast<size_t>(inputWidth) *
-                static_cast<size_t>(inputHeight) *
-                colorDepth;
-            memcpy(output, input, totalBytes); // raw block copy
+                static_cast<size_t>(lebarMasukan) *
+                static_cast<size_t>(tinggiMasukan) *
+                warnaKedalaman;
+            memcpy(output, input, totalBytes); // salinan blok mentah
         }
         return;
     }
 
-    // Compute fixed-point scaling increments for X/Y
+    // Compute skala titik tetap skala untuk X/Y
     const uint32_t xStep =
-        (static_cast<uint32_t>(inputWidth) << FIXED_POINT_SHIFT) /
-        static_cast<uint32_t>(outputWidth);
+        (static_cast<uint32_t>(lebarMasukan) << FIXED_POINT_SHIFT) /
+        static_cast<uint32_t>(lebarKeluaran);
     const uint32_t yStep =
-        (static_cast<uint32_t>(inputHeight) << FIXED_POINT_SHIFT) /
-        static_cast<uint32_t>(outputHeight);
+        (static_cast<uint32_t>(tinggiMasukan) << FIXED_POINT_SHIFT) /
+        static_cast<uint32_t>(tinggiKeluaran);
 
-    // Last valid source pixel index for bilinear lookup
-    const uint32_t max_y = static_cast<uint32_t>(inputHeight) - ADJACENT_PIXEL_OFFSET;
-    const uint32_t max_x = static_cast<uint32_t>(inputWidth) - ADJACENT_PIXEL_OFFSET;
+    // Indeks piksel sumber terakhir yang valid untuk pencarian bilinear
+    const uint32_t maksimum_Y = static_cast<uint32_t>(tinggiMasukan) - ADJACENT_PIXEL_OFFSET;
+    const uint32_t maksimum_X = static_cast<uint32_t>(lebarMasukan) - ADJACENT_PIXEL_OFFSET;
 
-    // Byte stride per row for input/output
-    const size_t rowStride = static_cast<size_t>(inputWidth) * colorDepth;
-    const size_t outRowStride = static_cast<size_t>(outputWidth) * colorDepth;
+    // Langkah byte per baris untuk masukan/keluaran
+    const size_t barisDataStride = static_cast<size_t>(lebarMasukan) * warnaKedalaman;
+    const size_t keluarBarisDataStride = static_cast<size_t>(lebarKeluaran) * warnaKedalaman;
 
-    const size_t colorDepthSz = colorDepth; // avoid repeated casts
+    const size_t warnaKedalamanSz = warnaKedalaman; // hindari cast berulang
 
-    // Single-channel grayscale path
-    if (colorDepth == MIN_VALID_COLOR_DEPTH) {
-        uint32_t yPos = 0;
-        for (int i = 0; i < outputHeight; ++i) {
-            const uint32_t yL = yPos >> FIXED_POINT_SHIFT; // source row low
+    // Path skala abu-abu tunggal
+    if (warnaKedalaman == MIN_VALID_COLOR_DEPTH) {
+        uint32_t yPosisi = 0;
+        for (int i = 0; i < tinggiKeluaran; ++i) {
+            const uint32_t yL = yPosisi >> FIXED_POINT_SHIFT; // baris sumber rendah
             const uint32_t yFrac8 =
-                (yPos & FIXED_POINT_MASK) >> FRACTION_TO_8BIT_SHIFT; // vertical fraction
+                (yPosisi & FIXED_POINT_MASK) >> FRACTION_TO_8BIT_SHIFT; // pecahan vertikal
             uint32_t yH = yL + ADJACENT_PIXEL_OFFSET;
-            yH = (yH > max_y) ? max_y : yH; // clamp high row
+            yH = (yH > maksimum_Y) ? maksimum_Y : yH; // baris tinggi klem
 
-            const uint8_t* rowL = input + static_cast<size_t>(yL) * rowStride;
-            const uint8_t* rowH = input + static_cast<size_t>(yH) * rowStride;
-            uint8_t* outRow = output + static_cast<size_t>(i) * outRowStride;
+            const uint8_t* barisDataL = input + static_cast<size_t>(yL) * barisDataStride;
+            const uint8_t* barisDataH = input + static_cast<size_t>(yH) * barisDataStride;
+            uint8_t* keluarBarisData = output + static_cast<size_t>(i) * keluarBarisDataStride;
 
-            uint32_t xPos = 0;
-            for (int j = 0; j < outputWidth; ++j) {
-                const uint32_t xL = xPos >> FIXED_POINT_SHIFT; // source col low
+            uint32_t xPosisi = 0;
+            for (int j = 0; j < lebarKeluaran; ++j) {
+                const uint32_t xL = xPosisi >> FIXED_POINT_SHIFT; // col sumber rendah
                 const uint32_t xFrac8 =
-                    (xPos & FIXED_POINT_MASK) >> FRACTION_TO_8BIT_SHIFT; // horizontal fraction
+                    (xPosisi & FIXED_POINT_MASK) >> FRACTION_TO_8BIT_SHIFT; // fraksi horisontal
                 uint32_t xH = xL + ADJACENT_PIXEL_OFFSET;
-                xH = (xH > max_x) ? max_x : xH; // clamp high col
+                xH = (xH > maksimum_X) ? maksimum_X : xH; // klem col tinggi
 
-                // Four neighboring grayscale samples
-                const uint8_t* pLL = rowL + xL;
-                const uint8_t* pLH = rowL + xH;
-                const uint8_t* pHL = rowH + xL;
-                const uint8_t* pHH = rowH + xH;
+                // Empat sampel skala abu-abu tetangga
+                const uint8_t* pLL = barisDataL + xL;
+                const uint8_t* pLH = barisDataL + xH;
+                const uint8_t* pHL = barisDataH + xL;
+                const uint8_t* pHH = barisDataH + xH;
 
-                outRow[j] = interpolatePixel(
-                    *pLL, *pLH, *pHL, *pHH, xFrac8, yFrac8); // bilinear sample
+                keluarBarisData[j] = interpolatePixel(
+                    *pLL, *pLH, *pHL, *pHH, xFrac8, yFrac8); // contoh bilinear
 
-                xPos += xStep; // advance horizontal position
+                xPosisi += xStep; // maju posisi horizontal
             }
-            yPos += yStep; // advance vertical position
+            yPosisi += yStep; // majukan posisi vertikal
         }
     }
-    // 3-channel RGB path with optimized pointer increments
-    else if (colorDepth == RGB_COLOR_DEPTH) {
-        uint32_t yPos = 0;
+    // Path RGB 3-channel dengan increments penunjuk teroptimasi
+    else if (warnaKedalaman == RGB_COLOR_DEPTH) {
+        uint32_t yPosisi = 0;
 
-        for (int i = 0; i < outputHeight; ++i) {
-            const uint32_t yL = yPos >> FIXED_POINT_SHIFT;
+        for (int i = 0; i < tinggiKeluaran; ++i) {
+            const uint32_t yL = yPosisi >> FIXED_POINT_SHIFT;
             const uint32_t yFrac8 =
-                (yPos & FIXED_POINT_MASK) >> FRACTION_TO_8BIT_SHIFT;
+                (yPosisi & FIXED_POINT_MASK) >> FRACTION_TO_8BIT_SHIFT;
 
             uint32_t yH = yL + ADJACENT_PIXEL_OFFSET;
-            yH = (yH > max_y) ? max_y : yH;
+            yH = (yH > maksimum_Y) ? maksimum_Y : yH;
 
-            const uint8_t* rowL = input + static_cast<size_t>(yL) * rowStride;
-            const uint8_t* rowH = input + static_cast<size_t>(yH) * rowStride;
-            uint8_t* outRow = output + static_cast<size_t>(i) * outRowStride;
+            const uint8_t* barisDataL = input + static_cast<size_t>(yL) * barisDataStride;
+            const uint8_t* barisDataH = input + static_cast<size_t>(yH) * barisDataStride;
+            uint8_t* keluarBarisData = output + static_cast<size_t>(i) * keluarBarisDataStride;
 
-            uint32_t xPos = 0;
+            uint32_t xPosisi = 0;
 
-            for (int j = 0; j < outputWidth; ++j) {
-                const uint32_t xL = xPos >> FIXED_POINT_SHIFT;
+            for (int j = 0; j < lebarKeluaran; ++j) {
+                const uint32_t xL = xPosisi >> FIXED_POINT_SHIFT;
                 const uint32_t xFrac8 =
-                    (xPos & FIXED_POINT_MASK) >> FRACTION_TO_8BIT_SHIFT;
+                    (xPosisi & FIXED_POINT_MASK) >> FRACTION_TO_8BIT_SHIFT;
 
                 uint32_t xH = xL + ADJACENT_PIXEL_OFFSET;
-                xH = (xH > max_x) ? max_x : xH;
+                xH = (xH > maksimum_X) ? maksimum_X : xH;
 
-                // Correct LL/HL pointers (based on xL)
-                const uint8_t* pLL = rowL + static_cast<size_t>(xL) * RGB_COLOR_DEPTH;
-                const uint8_t* pHL = rowH + static_cast<size_t>(xL) * RGB_COLOR_DEPTH;
+                // Benar LL/HL penunjuk (didasarkan pada xL)
+                const uint8_t* pLL = barisDataL + static_cast<size_t>(xL) * RGB_COLOR_DEPTH;
+                const uint8_t* pHL = barisDataH + static_cast<size_t>(xL) * RGB_COLOR_DEPTH;
 
-                // Correct LH/HH pointers (based on xH)
-                const uint8_t* pLH = rowL + static_cast<size_t>(xH) * RGB_COLOR_DEPTH;
-                const uint8_t* pHH = rowH + static_cast<size_t>(xH) * RGB_COLOR_DEPTH;
+                // Benar LH/HH penunjuk (didasarkan pada xH)
+                const uint8_t* pLH = barisDataL + static_cast<size_t>(xH) * RGB_COLOR_DEPTH;
+                const uint8_t* pHH = barisDataH + static_cast<size_t>(xH) * RGB_COLOR_DEPTH;
 
-                uint8_t* pOut = outRow + static_cast<size_t>(j) * RGB_COLOR_DEPTH;
+                uint8_t* pKeluar = keluarBarisData + static_cast<size_t>(j) * RGB_COLOR_DEPTH;
 
-                // Per-channel bilinear interpolation
-                pOut[0] = interpolatePixel(pLL[0], pLH[0], pHL[0], pHH[0], xFrac8, yFrac8); // R
-                pOut[1] = interpolatePixel(pLL[1], pLH[1], pHL[1], pHH[1], xFrac8, yFrac8); // G
-                pOut[2] = interpolatePixel(pLL[2], pLH[2], pHL[2], pHH[2], xFrac8, yFrac8); // B
+                // Penjemuan bilinear Per-channel
+                pKeluar[0] = interpolatePixel(pLL[0], pLH[0], pHL[0], pHH[0], xFrac8, yFrac8); // R
+                pKeluar[1] = interpolatePixel(pLL[1], pLH[1], pHL[1], pHH[1], xFrac8, yFrac8); // G
+                pKeluar[2] = interpolatePixel(pLL[2], pLH[2], pHL[2], pHH[2], xFrac8, yFrac8); // B
 
-                xPos += xStep;
+                xPosisi += xStep;
             }
 
-            yPos += yStep;
+            yPosisi += yStep;
         }
     }
-    // Generic multi-channel path for arbitrary colorDepth
+    // Path multi kanal generik untuk warnaDapt sewenang-wenang
     else {
-        uint32_t yPos = 0;
-        for (int i = 0; i < outputHeight; ++i) {
-            const uint32_t yL = yPos >> FIXED_POINT_SHIFT;
+        uint32_t yPosisi = 0;
+        for (int i = 0; i < tinggiKeluaran; ++i) {
+            const uint32_t yL = yPosisi >> FIXED_POINT_SHIFT;
             const uint32_t yFrac8 =
-                (yPos & FIXED_POINT_MASK) >> FRACTION_TO_8BIT_SHIFT;
+                (yPosisi & FIXED_POINT_MASK) >> FRACTION_TO_8BIT_SHIFT;
             uint32_t yH = yL + ADJACENT_PIXEL_OFFSET;
-            yH = (yH > max_y) ? max_y : yH;
+            yH = (yH > maksimum_Y) ? maksimum_Y : yH;
 
-            const uint8_t* rowL = input + static_cast<size_t>(yL) * rowStride;
-            const uint8_t* rowH = input + static_cast<size_t>(yH) * rowStride;
-            uint8_t* outRow = output + static_cast<size_t>(i) * outRowStride;
+            const uint8_t* barisDataL = input + static_cast<size_t>(yL) * barisDataStride;
+            const uint8_t* barisDataH = input + static_cast<size_t>(yH) * barisDataStride;
+            uint8_t* keluarBarisData = output + static_cast<size_t>(i) * keluarBarisDataStride;
 
-            uint32_t xPos = 0;
-            for (int j = 0; j < outputWidth; ++j) {
-                const uint32_t xL = xPos >> FIXED_POINT_SHIFT;
+            uint32_t xPosisi = 0;
+            for (int j = 0; j < lebarKeluaran; ++j) {
+                const uint32_t xL = xPosisi >> FIXED_POINT_SHIFT;
                 const uint32_t xFrac8 =
-                    (xPos & FIXED_POINT_MASK) >> FRACTION_TO_8BIT_SHIFT;
+                    (xPosisi & FIXED_POINT_MASK) >> FRACTION_TO_8BIT_SHIFT;
                 uint32_t xH = xL + ADJACENT_PIXEL_OFFSET;
-                xH = (xH > max_x) ? max_x : xH;
+                xH = (xH > maksimum_X) ? maksimum_X : xH;
 
-                // Byte offsets for multi-channel pixels
-                const size_t xL_off = static_cast<size_t>(xL) * colorDepthSz;
-                const size_t xH_off = static_cast<size_t>(xH) * colorDepthSz;
-                const size_t j_off = static_cast<size_t>(j) * colorDepthSz;
+                // Ofset byte untuk piksel multi kanal
+                const size_t xL_off = static_cast<size_t>(xL) * warnaKedalamanSz;
+                const size_t xH_off = static_cast<size_t>(xH) * warnaKedalamanSz;
+                const size_t j_off = static_cast<size_t>(j) * warnaKedalamanSz;
 
-                // Four neighboring multi-channel pixels
-                const uint8_t* pLL = rowL + xL_off;
-                const uint8_t* pLH = rowL + xH_off;
-                const uint8_t* pHL = rowH + xL_off;
-                const uint8_t* pHH = rowH + xH_off;
+                // Empat piksel multi kanal di sebelah
+                const uint8_t* pLL = barisDataL + xL_off;
+                const uint8_t* pLH = barisDataL + xH_off;
+                const uint8_t* pHL = barisDataH + xL_off;
+                const uint8_t* pHH = barisDataH + xH_off;
 
-                // Interpolate each channel independently
-                for (size_t ch = 0; ch < colorDepthSz; ++ch) {
-                    outRow[j_off + ch] = interpolatePixel(
-                        pLL[ch], pLH[ch], pHL[ch], pHH[ch], xFrac8, yFrac8);
+                // Interpolasi setiap saluran secara independen
+                for (size_t kanal = 0; kanal < warnaKedalamanSz; ++kanal) {
+                    keluarBarisData[j_off + kanal] = interpolatePixel(
+                        pLL[kanal], pLH[kanal], pHL[kanal], pHH[kanal], xFrac8, yFrac8);
                 }
-                xPos += xStep;
+                xPosisi += xStep;
             }
-            yPos += yStep;
+            yPosisi += yStep;
         }
     }
 }
 
 static void rgbToGray(uint8_t* buffer, int width, int height) {
-  // convert rgb buffer to grayscale in place
+  // ubah buffer rgb ke grayscale di tempat
   if (width <= 0 || height <= 0 || buffer == nullptr) {
     return;
   }
 
-  // Luminance coefficients for RGB. 
-  // They sum to 256, which allows division by 256 using a fast right shift (>> 8).
+  // Koefisien Luminance untuk RGB. 
+  // Jumlah koefisien 256 sehingga pembagian dapat dilakukan dengan menggeser 8 bit ke kanan.
   static constexpr uint8_t LUMINANCE_COEFF_R = 77;
   static constexpr uint8_t LUMINANCE_COEFF_G = 150;
   static constexpr uint8_t LUMINANCE_COEFF_B = 29;
 
-  size_t total_pixels = (size_t)width * (size_t)height;
+  size_t total_PikselTotal = (size_t)width * (size_t)height;
   size_t i = 0;
 
-  // Process 4 pixels at a time
-  for (; i + 3 < total_pixels; i += 4) {
+  // Proses 4 piksel pada suatu waktu
+  for (; i + 3 < total_PikselTotal; i += 4) {
     size_t index = i * 3;
-    // Calculate grayscale value using luminance formula
+    // Hitung nilai skala abu-abu menggunakan rumus luminance
     buffer[i]     = (uint8_t)(((LUMINANCE_COEFF_R * buffer[index])     + (LUMINANCE_COEFF_G * buffer[index + 1]) + (LUMINANCE_COEFF_B * buffer[index + 2])) >> 8);
     buffer[i + 1] = (uint8_t)(((LUMINANCE_COEFF_R * buffer[index + 3]) + (LUMINANCE_COEFF_G * buffer[index + 4]) + (LUMINANCE_COEFF_B * buffer[index + 5])) >> 8);
     buffer[i + 2] = (uint8_t)(((LUMINANCE_COEFF_R * buffer[index + 6]) + (LUMINANCE_COEFF_G * buffer[index + 7]) + (LUMINANCE_COEFF_B * buffer[index + 8])) >> 8);
     buffer[i + 3] = (uint8_t)(((LUMINANCE_COEFF_R * buffer[index + 9]) + (LUMINANCE_COEFF_G * buffer[index + 10]) + (LUMINANCE_COEFF_B * buffer[index + 11])) >> 8);
   }
 
-  // Process remaining pixels
-  for (; i < total_pixels; ++i) {
+  // Proses sisa piksel
+  for (; i < total_PikselTotal; ++i) {
     size_t index = i * 3;
-    // Calculate grayscale value using luminance formula
+    // Hitung nilai skala abu-abu menggunakan rumus luminance
     buffer[i] = (uint8_t)(((LUMINANCE_COEFF_R * buffer[index]) + (LUMINANCE_COEFF_G * buffer[index + 1]) + (LUMINANCE_COEFF_B * buffer[index + 2])) >> 8);
   }
 }
 
 #if INCLUDE_TINYML
-static uint8_t* tinyMlCurrBuff = nullptr;
+static uint8_t* tinyMlKiniTampungan = nullptr;
 
-static int getImageData(size_t offset, size_t length, float *out_ptr) {
-  // copy to features as grayscale or RGB with explicit uint32_t casts to prevent signed integer overflow
-  size_t pixelPtr = offset * colorDepth;
-  size_t out_ptr_idx = 0;
-  while (out_ptr_idx < length) {
-    out_ptr[out_ptr_idx++] = (colorDepth == RGB888_BYTES)  
-      ? (float)(((uint32_t)tinyMlCurrBuff[pixelPtr] << 16) + ((uint32_t)tinyMlCurrBuff[pixelPtr + 1] << 8) + tinyMlCurrBuff[pixelPtr + 2])
-      : (float)(((uint32_t)tinyMlCurrBuff[pixelPtr] << 16) + ((uint32_t)tinyMlCurrBuff[pixelPtr] << 8) + tinyMlCurrBuff[pixelPtr]);  
-    pixelPtr += colorDepth;
+static int getImageData(size_t ofset, size_t length, float *keluar_Penunjuk) {
+  // salin ke fitur dalam skala abu-abu atau RGB dengan uint32_t casts untuk mencegah signed integer overflow
+  size_t pikselTunggalPenunjuk = ofset * warnaKedalaman;
+  size_t keluar_Penunjuk_Indeks = 0;
+  while (keluar_Penunjuk_Indeks < length) {
+    keluar_Penunjuk[keluar_Penunjuk_Indeks++] = (warnaKedalaman == RGB888_BYTES)  
+      ? (float)(((uint32_t)tinyMlKiniTampungan[pikselTunggalPenunjuk] << 16) + ((uint32_t)tinyMlKiniTampungan[pikselTunggalPenunjuk + 1] << 8) + tinyMlKiniTampungan[pikselTunggalPenunjuk + 2])
+      : (float)(((uint32_t)tinyMlKiniTampungan[pikselTunggalPenunjuk] << 16) + ((uint32_t)tinyMlKiniTampungan[pikselTunggalPenunjuk] << 8) + tinyMlKiniTampungan[pikselTunggalPenunjuk]);  
+    pikselTunggalPenunjuk += warnaKedalaman;
   } 
   return 0;
 }
 
 static bool tinyMLclassify(size_t RESIZE_DIM) {
-  // convert input data to appropriate format
-  bool out = false;
-  uint32_t dTime = millis(); 
-  // reduce size of bitmap to that required by classifier and copy to features as grayscale or RGB
+  // ubah data masukan ke format yang sesuai
+  bool keluar = false;
+  uint32_t dWaktu = millis(); 
+  // kurangi ukuran bitmap ke yang diperlukan oleh klasifikasi dan salin ke fitur sebagai grayscale atau RGB
   if (RESIZE_DIM != EI_CLASSIFIER_INPUT_WIDTH) {
-    size_t tempSize = EI_CLASSIFIER_INPUT_WIDTH * EI_CLASSIFIER_INPUT_HEIGHT * colorDepth;
-    size_t maxAllowedSize = RESIZE_DIM * RESIZE_DIM * colorDepth;
-    if (tempSize > maxAllowedSize) {
+    size_t sementaraUkuranData = EI_CLASSIFIER_INPUT_WIDTH * EI_CLASSIFIER_INPUT_HEIGHT * warnaKedalaman;
+    size_t maksimumDiizinkanUkuranData = RESIZE_DIM * RESIZE_DIM * warnaKedalaman;
+    if (sementaraUkuranData > maksimumDiizinkanUkuranData) {
       LOG_ERR("TinyML resize buffer exceeds motion detection buffer size");
       return false;
     }
-    uint8_t* tempBuff = (uint8_t*)ps_malloc(tempSize);
-    if (tempBuff == nullptr) {
+    uint8_t* sementaraTampungan = (uint8_t*)ps_malloc(sementaraUkuranData);
+    if (sementaraTampungan == nullptr) {
       LOG_ERR("Failed to allocate TinyML temp buffer");
       return false;
     }
-    rescaleImage(tinyMlCurrBuff, RESIZE_DIM, RESIZE_DIM, tempBuff, EI_CLASSIFIER_INPUT_WIDTH, EI_CLASSIFIER_INPUT_HEIGHT, colorDepth);
-    memcpy(tinyMlCurrBuff, tempBuff, tempSize);
-    free(tempBuff);
+    rescaleImage(tinyMlKiniTampungan, RESIZE_DIM, RESIZE_DIM, sementaraTampungan, EI_CLASSIFIER_INPUT_WIDTH, EI_CLASSIFIER_INPUT_HEIGHT, warnaKedalaman);
+    memcpy(tinyMlKiniTampungan, sementaraTampungan, sementaraUkuranData);
+    free(sementaraTampungan);
   }
   signal_t features_signal;
   features_signal.total_length = EI_CLASSIFIER_INPUT_WIDTH * EI_CLASSIFIER_INPUT_HEIGHT;
   features_signal.get_data = &getImageData;
 
-  // Run the classifier
-  ei_impulse_result_t result = { 0 };
-  EI_IMPULSE_ERROR res = run_classifier(&features_signal, &result, false);
-  if (res == EI_IMPULSE_OK) {
-    if (result.classification[0].value > mlProbability) {
-      out = true; // sufficient classification match, so keep motion detection
+  // Jalankan klasifikasi
+  ei_impulse_result_t hasilAkhir = { 0 };
+  EI_IMPULSE_ERROR hasilOperasi = run_classifier(&features_signal, &hasilAkhir, false);
+  if (hasilOperasi == EI_IMPULSE_OK) {
+    if (hasilAkhir.classification[0].value > mlProbabilitas) {
+      keluar = true; // kecocokan klasifikasi yang cukup, jadi tetap deteksi gerak
       if (dbgVerbose) {
         LOG_VRB("Prob: %0.2f, Timing: DSP %d ms, inference %d ms, anomaly %d ms", 
-        result.classification[0].value, result.timing.dsp, result.timing.classification, result.timing.anomaly);
-        char outcome[200] = {0};
-        char* outPtr = outcome; // ⚡ Bolt optimization: track pointer to prevent O(N^2) strlen overhead
-        size_t rem = sizeof(outcome);
+        hasilAkhir.classification[0].value, hasilAkhir.timing.dsp, hasilAkhir.timing.classification, hasilAkhir.timing.anomaly);
+        char keluaranAkhir[200] = {0};
+        char* keluarPenunjuk = keluaranAkhir; // ▪ Bolt optimisasi: penunjuk trek untuk mencegah OUGN^2) strlen overhead
+        size_t sisa = sizeof(keluaranAkhir);
         for (uint16_t i = 0; i < EI_CLASSIFIER_LABEL_COUNT; i++) {
-          int n = snprintf(outPtr, rem, "%s: %.2f, ", ei_classifier_inferencing_categories[i], result.classification[i].value);
-          if (n > 0 && (size_t)n < rem) { 
-            outPtr += n; 
-            rem -= n; 
+          int n = snprintf(keluarPenunjuk, sisa, "%s: %.2f, ", ei_classifier_inferencing_categories[i], hasilAkhir.classification[i].value);
+          if (n > 0 && (size_t)n < sisa) { 
+            keluarPenunjuk += n; 
+            sisa -= n; 
           } else break;
         }
-        LOG_VRB("Predictions - %s in %ums", outcome, millis() - dTime);
+        LOG_VRB("Predictions - %s in %ums", keluaranAkhir, millis() - dWaktu);
       } 
     } 
-  } else LOG_WRN("Failed to run classifier (%d)", res);
-  return out;
+  } else LOG_WRN("Failed to run classifier (%d)", hasilOperasi);
+  return keluar;
 }
 #endif
 
-// Configurable block size for motion detection (1x1, 2x2, 4x4, etc.)
-uint8_t detectBlockSize = 1;
+// Ukuran blok yang dapat dikonfigurasi untuk deteksi gerak (1x1, 2x2, 4x4, dsb.)
+uint8_t deteksiBlokUkuranData = 1;
 
-// Stores motion analysis results: changed pixel count, movement threshold, and ambient light level.
+// Hasil analisis gerak penyimpanan: jumlah piksel berubah, ambang pergerakan, dan tingkat cahaya ambient.
 struct MotionAnalysisResult {
     int changeCount;
     int moveThreshold;
     uint32_t lightLevel;
 };
 
-// Analyzes a frame for motion and light by comparing current and previous pixel buffers.
-static bool checkedImageBytes(size_t width, size_t height, size_t bytesPerPixel, size_t& result) {
-    if (bytesPerPixel == 0 || (width != 0 && height > SIZE_MAX / width)) return false;
-    const size_t pixels = width * height;
-    if (pixels > SIZE_MAX / bytesPerPixel) return false;
-    result = pixels * bytesPerPixel;
+// Menganalisa bingkai untuk gerak dan cahaya dengan membandingkan penyangga piksel kini dan sebelumnya.
+static bool checkedImageBytes(size_t width, size_t height, size_t bitaPerPikselTunggal, size_t& hasilAkhir) {
+    if (bitaPerPikselTunggal == 0 || (width != 0 && height > SIZE_MAX / width)) return false;
+    const size_t pikselTotal = width * height;
+    if (pikselTotal > SIZE_MAX / bitaPerPikselTunggal) return false;
+    hasilAkhir = pikselTotal * bitaPerPikselTunggal;
     return true;
 }
 
-// Helper function to draw debug visualization for a motion block
+// Fungsi pembantu untuk menggambar visualisasi debug bagi sebuah blok gerak
 static inline void drawDebugBlock(
     uint8_t* __restrict changeMap,
     size_t RESIZE_DIM,
-    size_t by, size_t blockEndY,
-    size_t bx, size_t blockEndX,
-    uint8_t base, uint8_t overlay)
+    size_t by, size_t blokAkhirY,
+    size_t bx, size_t blokAkhirX,
+    uint8_t base, uint8_t lapisan)
 {
-    for (size_t y = by; y < blockEndY; ++y) {
-        size_t rowMapIdx = y * RESIZE_DIM * RGB888_BYTES;
-        for (size_t x = bx; x < blockEndX; ++x) {
-            size_t mapIdx = rowMapIdx + (x * RGB888_BYTES);
-            changeMap[mapIdx]   = base;
-            changeMap[mapIdx+1] = base;
-            changeMap[mapIdx+2] = base | overlay;
+    for (size_t y = by; y < blokAkhirY; ++y) {
+        size_t barisDataPetaIndeks = y * RESIZE_DIM * RGB888_BYTES;
+        for (size_t x = bx; x < blokAkhirX; ++x) {
+            size_t petaIndeks = barisDataPetaIndeks + (x * RGB888_BYTES);
+            changeMap[petaIndeks]   = base;
+            changeMap[petaIndeks+1] = base;
+            changeMap[petaIndeks+2] = base | lapisan;
         }
     }
 }
@@ -482,8 +471,8 @@ static inline void drawDebugBlock(
 static MotionAnalysisResult analyzeMotionFrame(
     const uint8_t* __restrict currBuff, 
     const uint8_t* __restrict prevBuff, 
-    size_t currBuffSize, 
-    uint8_t colorDepth, 
+    size_t kiniTampunganUkuranData, 
+    uint8_t warnaKedalaman, 
     size_t RESIZE_DIM, 
     size_t RESIZE_DIM_SQ,
     uint8_t* __restrict changeMap
@@ -491,270 +480,270 @@ static MotionAnalysisResult analyzeMotionFrame(
     , uint8_t* __restrict jpgBuf
 #endif
 ) {
-    MotionAnalysisResult res = {0, 0, 0}; // Initialize result structure to zero
-    size_t requiredInputBytes = 0;
+    MotionAnalysisResult hasilOperasi = {0, 0, 0}; // Inisialisasi struktur hasil ke nol
+    size_t dibutuhkanMasukanBita = 0;
     if (currBuff == nullptr || prevBuff == nullptr ||
-        !checkedImageBytes(RESIZE_DIM, RESIZE_DIM, colorDepth, requiredInputBytes) ||
-        currBuffSize < requiredInputBytes) {
+        !checkedImageBytes(RESIZE_DIM, RESIZE_DIM, warnaKedalaman, dibutuhkanMasukanBita) ||
+        kiniTampunganUkuranData < dibutuhkanMasukanBita) {
         LOG_ERR("motionDetect: invalid motion buffers");
-        return res;
+        return hasilOperasi;
     }
 
-    uint32_t lux = 0; // Accumulator for raw light level calculation
-    int changeCount = 0; // Counter for blocks exceeding change threshold
+    uint32_t lux = 0; // Akumulator untuk perhitungan tingkat cahaya mentah
+    int changeCount = 0; // Counter untuk blok melebihi batas perubahan
     
-    size_t blockSize = detectBlockSize;
-    if (blockSize < 1) {
-        blockSize = 1; // Enforce minimum block size
+    size_t ukuranDataBlok = deteksiBlokUkuranData;
+    if (ukuranDataBlok < 1) {
+        ukuranDataBlok = 1; // Paksakan ukuran minimum blok
     }
 
-    // Calculate total number of blocks to scale the threshold correctly
-    size_t blocksX = (RESIZE_DIM + blockSize - 1) / blockSize;
-    size_t blocksY = (RESIZE_DIM + blockSize - 1) / blockSize;
-    size_t totalBlocks = blocksX * blocksY;
+    // Menghitung jumlah blok total untuk skala batas secara benar
+    size_t blokTotalX = (RESIZE_DIM + ukuranDataBlok - 1) / ukuranDataBlok;
+    size_t blokTotalY = (RESIZE_DIM + ukuranDataBlok - 1) / ukuranDataBlok;
+    size_t blokTotalTotal = blokTotalX * blokTotalY;
 
-    size_t safeNumBands = (detectNumBands > 0) ? detectNumBands : 1; // Fallback to 1 band if undefined
+    size_t amanModeJumlahZona = (deteksiJumlahZona > 0) ? deteksiJumlahZona : 1; // Jatuh kembali ke 1 band jika tidak terdefinisi
     
-    // Clamp band indices to prevent underflow and out-of-bounds access
-    size_t startBand = (detectStartBand > 0) ? detectStartBand : 1; // Default to first band
-    size_t endBand = (detectEndBand > 0) ? detectEndBand : safeNumBands; // Default to last band
-    if (startBand > safeNumBands) startBand = safeNumBands; // Clamp start to max bands
-    if (endBand > safeNumBands) endBand = safeNumBands; // Clamp end to max bands
-    if (startBand > endBand) startBand = endBand; // Ensure valid range
+    // Indikasi pita Clamp untuk mencegah arus bawah dan akses keluar dari batas
+    size_t jalurAwal = (deteksiAwalJalur > 0) ? deteksiAwalJalur : 1; // Baku ke band pertama
+    size_t jalurAkhir = (deteksiAkhirJalur > 0) ? deteksiAkhirJalur : amanModeJumlahZona; // Baku ke band terakhir
+    if (jalurAwal > amanModeJumlahZona) jalurAwal = amanModeJumlahZona; // Penjepit awal ke band maksimal
+    if (jalurAkhir > amanModeJumlahZona) jalurAkhir = amanModeJumlahZona; // Akhir pita maksimal
+    if (jalurAwal > jalurAkhir) jalurAwal = jalurAkhir; // Pastikan jangkauan yang valid
 
-    // Set horizontal region of interest in image (2D Y coordinates)
-    size_t startY = (RESIZE_DIM * (startBand - 1) / safeNumBands);
-    size_t endY = (RESIZE_DIM * endBand / safeNumBands);
+    // Set wilayah horizontal dari bunga dalam image (kordinat 2D Y)
+    size_t yAwal = (RESIZE_DIM * (jalurAwal - 1) / amanModeJumlahZona);
+    size_t yAkhir = (RESIZE_DIM * jalurAkhir / amanModeJumlahZona);
     
-    // Clamp ROI bounds to image dimensions
-    if (startY > RESIZE_DIM) startY = RESIZE_DIM;
-    if (endY > RESIZE_DIM) endY = RESIZE_DIM;
-    if (startY > endY) startY = endY;
+    // Clam ROI terikat pada dimensi gambar
+    if (yAwal > RESIZE_DIM) yAwal = RESIZE_DIM;
+    if (yAkhir > RESIZE_DIM) yAkhir = RESIZE_DIM;
+    if (yAwal > yAkhir) yAwal = yAkhir;
 
-    // Threshold is a percentage of total BLOCKS, ensuring consistent physical sensitivity
-    res.moveThreshold = std::max(1, (int)((totalBlocks * (11.0f - motionVal)) / 100.0f));
+    // Ambang batas adalah persentase dari BLOCKS total, memastikan kepekaan fisik yang konsisten
+    hasilOperasi.moveThreshold = std::max(1, (int)((blokTotalTotal * (11.0f - nilaiGerak)) / 100.0f));
 
-    // Pre-calculate fixed-point multiplier for light level normalization (avoids floating-point overhead)
-    constexpr uint8_t FP_SHIFT = 24; // Fixed-point fractional bits
-    uint32_t lightMult = 0; // Multiplier for converting raw lux to percentage
+    // Pra-kalkulasi titik tetap perkalian untuk tingkat cahaya normalisasi (tanpa titik pecahan atas)
+    constexpr uint8_t FP_SHIFT = 24; // Titik pecahan tetap
+    uint32_t pengaliCahaya = 0; // Pengali untuk mengubah lux mentah ke persentase
     if (RESIZE_DIM_SQ > 0 && RESIZE_DIM_SQ <= SIZE_MAX / 255U) {
         const uint32_t divisor =
             static_cast<uint32_t>(RESIZE_DIM_SQ * 255U);
-        lightMult = (100U << FP_SHIFT) / divisor;
+        pengaliCahaya = (100U << FP_SHIFT) / divisor;
     }
 
-    bool isDbg = dbgMotion && (changeMap != nullptr); // Flag indicating if debug visualization is active
+    bool apakahDebug = debugGerakan && (changeMap != nullptr); // Flag menunjukkan apakah visualisasi debug aktif
 
-    // Set up display image for motion tracking debug
-    if (colorDepth == GRAYSCALE_BYTES) { 
-        // --- GRAYSCALE PATH --- (8-bit per pixel processing)
-        for (size_t by = 0; by < RESIZE_DIM; by += blockSize) {
-            size_t blockEndY = (by + blockSize < RESIZE_DIM) ? (by + blockSize) : RESIZE_DIM;
-            bool inROI = (by >= startY && by < endY);
+    // Set gambar tampilan untuk pelacakan gerak debug
+    if (warnaKedalaman == GRAYSCALE_BYTES) { 
+        // --- PATH GRAYSCALE --- (8-bit per pemroses piksel)
+        for (size_t by = 0; by < RESIZE_DIM; by += ukuranDataBlok) {
+            size_t blokAkhirY = (by + ukuranDataBlok < RESIZE_DIM) ? (by + ukuranDataBlok) : RESIZE_DIM;
+            bool masukROI = (by >= yAwal && by < yAkhir);
             
-            for (size_t bx = 0; bx < RESIZE_DIM; bx += blockSize) {
-                size_t blockEndX = (bx + blockSize < RESIZE_DIM) ? (bx + blockSize) : RESIZE_DIM;
+            for (size_t bx = 0; bx < RESIZE_DIM; bx += ukuranDataBlok) {
+                size_t blokAkhirX = (bx + ukuranDataBlok < RESIZE_DIM) ? (bx + ukuranDataBlok) : RESIZE_DIM;
                 
-                // Pre-calculate invariant block metrics
-                const size_t pixelsInBlock = (blockEndY - by) * (blockEndX - bx);
-                if (pixelsInBlock == 0) continue;
+                // Pre-kalkulasi invarian blok metrik
+                const size_t pikselTotalMasukBlok = (blokAkhirY - by) * (blokAkhirX - bx);
+                if (pikselTotalMasukBlok == 0) continue;
 
-                uint32_t sad = 0; // Sum of Absolute Differences for the block
-                uint32_t currSum = 0;
+                uint32_t sad = 0; // Jumlah Perbedaan Absolute untuk blok
+                uint32_t jumlahNilaiKini = 0;
                 
-                for (size_t y = by; y < blockEndY; ++y) {
-                    const uint8_t* currRow = currBuff + y * RESIZE_DIM;
-                    const uint8_t* prevRow = prevBuff + y * RESIZE_DIM;
-                    for (size_t x = bx; x < blockEndX; ++x) {
-                        const uint8_t currPix = currRow[x];
-                        const uint8_t prevPix = prevRow[x];
-                        currSum += currPix;
+                for (size_t y = by; y < blokAkhirY; ++y) {
+                    const uint8_t* barisDataKini = currBuff + y * RESIZE_DIM;
+                    const uint8_t* barisDataSebelumnya = prevBuff + y * RESIZE_DIM;
+                    for (size_t x = bx; x < blokAkhirX; ++x) {
+                        const uint8_t pikselKini = barisDataKini[x];
+                        const uint8_t pikselSebelumnya = barisDataSebelumnya[x];
+                        jumlahNilaiKini += pikselKini;
 
-                        // Optimized absolute difference calculation
-                        sad += (currPix > prevPix) ? (currPix - prevPix) : (prevPix - currPix);
+                        // Perhitungan perbedaan mutlak teroptimasi
+                        sad += (pikselKini > pikselSebelumnya) ? (pikselKini - pikselSebelumnya) : (pikselSebelumnya - pikselKini);
                     }
                 }
                 
-                lux += currSum; // Add total block sum to lux
-                uint16_t currAvg = (uint16_t)(currSum / pixelsInBlock);
+                lux += jumlahNilaiKini; // Tambahkan total jumlah blok ke lux
+                uint16_t rataRataKini = (uint16_t)(jumlahNilaiKini / pikselTotalMasukBlok);
                 
-                // Compare SAD against scaled threshold to prevent cancellation
-                bool isChanged = (sad > (uint32_t)detectChangeThreshold * pixelsInBlock);
+                // Bandingkan SAD terhadap ambang skala untuk mencegah pembatalan
+                bool apakahBerubah = (sad > (uint32_t)deteksiPerubahanAmbang * pikselTotalMasukBlok);
                 
-                if (inROI) {
-                    if (isChanged) {
-                        changeCount++; // Explicit conditional increment per block
-                        if (isDbg) {
-                            drawDebugBlock(changeMap, RESIZE_DIM, by, blockEndY, bx, blockEndX, 0, 0xFF);
+                if (masukROI) {
+                    if (apakahBerubah) {
+                        changeCount++; // Tingkatkan kondisional eksplisit per blok
+                        if (apakahDebug) {
+                            drawDebugBlock(changeMap, RESIZE_DIM, by, blokAkhirY, bx, blokAkhirX, 0, 0xFF);
                         }
-                    } else if (isDbg) {
-                        drawDebugBlock(changeMap, RESIZE_DIM, by, blockEndY, bx, blockEndX, (uint8_t)currAvg, 0x00);
+                    } else if (apakahDebug) {
+                        drawDebugBlock(changeMap, RESIZE_DIM, by, blokAkhirY, bx, blokAkhirX, (uint8_t)rataRataKini, 0x00);
                     }
-                } else if (isDbg) {
-                    uint8_t mask = isChanged ? 0xFF : 0x00;
-                    uint8_t not_mask = ~mask;
-                    uint8_t base = (uint8_t)(currAvg & not_mask);
-                    uint8_t overlay = 80 & mask; // Show inactive changed pixel as dark red color in changeMap image
-                    drawDebugBlock(changeMap, RESIZE_DIM, by, blockEndY, bx, blockEndX, base, overlay);
+                } else if (apakahDebug) {
+                    uint8_t topeng = apakahBerubah ? 0xFF : 0x00;
+                    uint8_t not_Topeng = ~topeng;
+                    uint8_t base = (uint8_t)(rataRataKini & not_Topeng);
+                    uint8_t lapisan = 80 & topeng; // Tampilkan perubahan piksel yang tidak aktif sebagai warna merah gelap dalam gambar changeMap
+                    drawDebugBlock(changeMap, RESIZE_DIM, by, blokAkhirY, bx, blokAkhirX, base, lapisan);
                 }
             }
         }
     } else {
-        // --- RGB888 PATH --- (24-bit RGB image processing)
-        for (size_t by = 0; by < RESIZE_DIM; by += blockSize) {
-            size_t blockEndY = (by + blockSize < RESIZE_DIM) ? (by + blockSize) : RESIZE_DIM;
-            bool inROI = (by >= startY && by < endY);
+        // --- RGB888 PATH --- (24-bit RG B image pemrosesan)
+        for (size_t by = 0; by < RESIZE_DIM; by += ukuranDataBlok) {
+            size_t blokAkhirY = (by + ukuranDataBlok < RESIZE_DIM) ? (by + ukuranDataBlok) : RESIZE_DIM;
+            bool masukROI = (by >= yAwal && by < yAkhir);
             
-            for (size_t bx = 0; bx < RESIZE_DIM; bx += blockSize) {
-                size_t blockEndX = (bx + blockSize < RESIZE_DIM) ? (bx + blockSize) : RESIZE_DIM;
+            for (size_t bx = 0; bx < RESIZE_DIM; bx += ukuranDataBlok) {
+                size_t blokAkhirX = (bx + ukuranDataBlok < RESIZE_DIM) ? (bx + ukuranDataBlok) : RESIZE_DIM;
                 
-                // Pre-calculate invariant block metrics
-                const size_t pixelsInBlock = (blockEndY - by) * (blockEndX - bx);
-                if (pixelsInBlock == 0) continue;
+                // Pre-kalkulasi invarian blok metrik
+                const size_t pikselTotalMasukBlok = (blokAkhirY - by) * (blokAkhirX - bx);
+                if (pikselTotalMasukBlok == 0) continue;
 
-                uint32_t sad = 0; // Sum of Absolute Differences for the block
-                uint32_t blockCurrRgbSum = 0;
+                uint32_t sad = 0; // Jumlah Perbedaan Absolute untuk blok
+                uint32_t blokKiniRgbJumlahNilai = 0;
                 
-                for (size_t y = by; y < blockEndY; ++y) {
-                    const uint8_t* currRow = currBuff + y * RESIZE_DIM * RGB888_BYTES;
-                    const uint8_t* prevRow = prevBuff + y * RESIZE_DIM * RGB888_BYTES;
-                    for (size_t x = bx; x < blockEndX; ++x) {
-                        const size_t offset = x * RGB888_BYTES;
-                        const uint32_t currSum = static_cast<uint32_t>(currRow[offset]) +
-                                                 currRow[offset + 1] + currRow[offset + 2];
-                        const uint32_t prevSum = static_cast<uint32_t>(prevRow[offset]) +
-                                                 prevRow[offset + 1] + prevRow[offset + 2];
-                        const uint16_t currPix = static_cast<uint16_t>((currSum * 21846U) >> 16);
-                        const uint16_t prevPix = static_cast<uint16_t>((prevSum * 21846U) >> 16);
+                for (size_t y = by; y < blokAkhirY; ++y) {
+                    const uint8_t* barisDataKini = currBuff + y * RESIZE_DIM * RGB888_BYTES;
+                    const uint8_t* barisDataSebelumnya = prevBuff + y * RESIZE_DIM * RGB888_BYTES;
+                    for (size_t x = bx; x < blokAkhirX; ++x) {
+                        const size_t ofset = x * RGB888_BYTES;
+                        const uint32_t jumlahNilaiKini = static_cast<uint32_t>(barisDataKini[ofset]) +
+                                                 barisDataKini[ofset + 1] + barisDataKini[ofset + 2];
+                        const uint32_t jumlahNilaiSebelumnya = static_cast<uint32_t>(barisDataSebelumnya[ofset]) +
+                                                 barisDataSebelumnya[ofset + 1] + barisDataSebelumnya[ofset + 2];
+                        const uint16_t pikselKini = static_cast<uint16_t>((jumlahNilaiKini * 21846U) >> 16);
+                        const uint16_t pikselSebelumnya = static_cast<uint16_t>((jumlahNilaiSebelumnya * 21846U) >> 16);
 
-                        blockCurrRgbSum += currSum;
+                        blokKiniRgbJumlahNilai += jumlahNilaiKini;
 
-                        // Optimized absolute difference calculation
-                        sad += (currPix > prevPix) ? (currPix - prevPix) : (prevPix - currPix);
+                        // Perhitungan perbedaan mutlak teroptimasi
+                        sad += (pikselKini > pikselSebelumnya) ? (pikselKini - pikselSebelumnya) : (pikselSebelumnya - pikselKini);
                     }
                 }
                 
-                lux += (blockCurrRgbSum * 21846U) >> 16; // Add scaled total block sum to lux
-                uint16_t currAvg = (uint16_t)(((blockCurrRgbSum / pixelsInBlock) * 21846U) >> 16);
+                lux += (blokKiniRgbJumlahNilai * 21846U) >> 16; // Tambahkan total jumlah blok skala ke lux
+                uint16_t rataRataKini = (uint16_t)(((blokKiniRgbJumlahNilai / pikselTotalMasukBlok) * 21846U) >> 16);
                 
-                // Compare SAD against scaled threshold to prevent cancellation
-                bool isChanged = (sad > (uint32_t)detectChangeThreshold * pixelsInBlock);
+                // Bandingkan SAD terhadap ambang skala untuk mencegah pembatalan
+                bool apakahBerubah = (sad > (uint32_t)deteksiPerubahanAmbang * pikselTotalMasukBlok);
                 
-                if (inROI) {
-                    if (isChanged) {
-                        changeCount++; // Explicit conditional increment per block
-                        if (isDbg) {
-                            drawDebugBlock(changeMap, RESIZE_DIM, by, blockEndY, bx, blockEndX, 0, 0xFF);
+                if (masukROI) {
+                    if (apakahBerubah) {
+                        changeCount++; // Tingkatkan kondisional eksplisit per blok
+                        if (apakahDebug) {
+                            drawDebugBlock(changeMap, RESIZE_DIM, by, blokAkhirY, bx, blokAkhirX, 0, 0xFF);
                         }
-                    } else if (isDbg) {
-                        drawDebugBlock(changeMap, RESIZE_DIM, by, blockEndY, bx, blockEndX, (uint8_t)currAvg, 0x00);
+                    } else if (apakahDebug) {
+                        drawDebugBlock(changeMap, RESIZE_DIM, by, blokAkhirY, bx, blokAkhirX, (uint8_t)rataRataKini, 0x00);
                     }
-                } else if (isDbg) {
-                    uint8_t mask = isChanged ? 0xFF : 0x00;
-                    uint8_t not_mask = ~mask;
-                    uint8_t base = (uint8_t)(currAvg & not_mask);
-                    uint8_t overlay = 80 & mask; // Show inactive changed pixel as dark red color in changeMap image
-                    drawDebugBlock(changeMap, RESIZE_DIM, by, blockEndY, bx, blockEndX, base, overlay);
+                } else if (apakahDebug) {
+                    uint8_t topeng = apakahBerubah ? 0xFF : 0x00;
+                    uint8_t not_Topeng = ~topeng;
+                    uint8_t base = (uint8_t)(rataRataKini & not_Topeng);
+                    uint8_t lapisan = 80 & topeng; // Tampilkan perubahan piksel yang tidak aktif sebagai warna merah gelap dalam gambar changeMap
+                    drawDebugBlock(changeMap, RESIZE_DIM, by, blokAkhirY, bx, blokAkhirX, base, lapisan);
                 }
             }
         }
     }
 
-    res.changeCount = changeCount; // Store final change count in result
+    hasilOperasi.changeCount = changeCount; // Menyimpan jumlah perubahan akhir pada hasilnya
     
-    // Fixed-point light level calculation
-    // Apply multiplier and round to nearest integer via half-ULP addition before shifting, or Fallback for zero-dimension images
-    res.lightLevel = (RESIZE_DIM_SQ > 0) ? (lux * lightMult + (1U << (FP_SHIFT - 1))) >> FP_SHIFT : 0;
+    // Perhitungan titik-tetap
+    // Terapkan penambah dan putaran ke bilangan bulat terdekat melalui penambahan setengah-ULP sebelum bergeser, atau Fallback untuk gambar dimensi nol
+    hasilOperasi.lightLevel = (RESIZE_DIM_SQ > 0) ? (lux * pengaliCahaya + (1U << (FP_SHIFT - 1))) >> FP_SHIFT : 0;
     
-    if (dbgMotion && changeMap && motionJpeg != nullptr && !motionJpegLen) {
-        uint32_t dTime = millis(); // Start timing for performance logging
+    if (debugGerakan && changeMap && jpegGerakan != nullptr && !gerakanJpegPanjang) {
+        uint32_t dWaktu = millis(); // Mulai waktu untuk pencatatan kinerja
 #if INCLUDE_NEW_JPG
         if (jpgBuf != nullptr) {
-            motionJpegLen = rgb2jpg(changeMap, RESIZE_DIM, RESIZE_DIM, JPEG_QUAL, jpgBuf); // Encode using new JPEG API
-            if (motionJpegLen == 0) {
+            gerakanJpegPanjang = rgb2jpg(changeMap, RESIZE_DIM, RESIZE_DIM, JPEG_QUAL, jpgBuf); // Enkodekan menggunakan API JPEG baru
+            if (gerakanJpegPanjang == 0) {
                 LOG_WRN("motionDetect: encode() failed");
-            } else if (motionJpegLen <= 32 * 1024) {
-                memcpy(motionJpeg, jpgBuf, motionJpegLen); // Copy to global buffer if within size limit
+            } else if (gerakanJpegPanjang <= 32 * 1024) {
+                memcpy(jpegGerakan, jpgBuf, gerakanJpegPanjang); // Salin ke penyangga global bila dalam batas ukuran
             } else {
-                LOG_WRN("motionDetect: JPEG too large (%u bytes)", (unsigned)motionJpegLen);
-                motionJpegLen = 0; // Reject oversized payloads
+                LOG_WRN("motionDetect: JPEG too large (%u bytes)", (unsigned)gerakanJpegPanjang);
+                gerakanJpegPanjang = 0; // Tolak muatan yang terlalu besar
             }
         } else {
             LOG_WRN("motionDetect: JPEG workspace unavailable");
         }
 #else
-            uint8_t* jpg_buf = nullptr;
-            size_t changeMapSize = RESIZE_DIM_SQ * RGB888_BYTES;
-            // Encode using legacy fmt2jpg API
-            if (!fmt2jpg(changeMap, changeMapSize, RESIZE_DIM, RESIZE_DIM, PIXFORMAT_RGB888, JPEG_QUAL, &jpg_buf, &motionJpegLen)) {
+            uint8_t* jpg_Wadah = nullptr;
+            size_t perubahanPetaUkuranData = RESIZE_DIM_SQ * RGB888_BYTES;
+            // Enkode menggunakan igity ft2jpg API
+            if (!fmt2jpg(changeMap, perubahanPetaUkuranData, RESIZE_DIM, RESIZE_DIM, PIXFORMAT_RGB888, JPEG_QUAL, &jpg_Wadah, &gerakanJpegPanjang)) {
                 LOG_WRN("motionDetect: fmt2jpg() failed"); 
-                motionJpegLen = 0;
-            } else if (motionJpeg != nullptr) {
-                if (motionJpegLen <= 32 * 1024) {
-                    memcpy(motionJpeg, jpg_buf, motionJpegLen); 
+                gerakanJpegPanjang = 0;
+            } else if (jpegGerakan != nullptr) {
+                if (gerakanJpegPanjang <= 32 * 1024) {
+                    memcpy(jpegGerakan, jpg_Wadah, gerakanJpegPanjang); 
                 } else {
-                    LOG_WRN("motionDetect: JPEG too large (%u bytes)", (unsigned)motionJpegLen);
-                    motionJpegLen = 0;
+                    LOG_WRN("motionDetect: JPEG too large (%u bytes)", (unsigned)gerakanJpegPanjang);
+                    gerakanJpegPanjang = 0;
                 }
-            } else motionJpegLen = 0;
-            free(jpg_buf); // Release temporary buffer allocated by fmt2jpg
-            jpg_buf = nullptr;
+            } else gerakanJpegPanjang = 0;
+            free(jpg_Wadah); // Rilis penyangga sementara dialokasikan oleh ft2jpg
+            jpg_Wadah = nullptr;
 #endif
-        if (motionJpegLen > 0) {
-            xSemaphoreGive(motionSemaphore); // Signal consumer thread that new debug frame is ready
+        if (gerakanJpegPanjang > 0) {
+            xSemaphoreGive(semaforGerakan); // Sinyal konsumen thread bahwa bingkai debug baru siap
         }
         LOG_VRB("Created changeMap JPEG %d bytes in %lums", 
-                (int)motionJpegLen, 
-                (unsigned long)(millis() - dTime)); // Log encoding duration
+                (int)gerakanJpegPanjang, 
+                (unsigned long)(millis() - dWaktu)); // Durasi pengkodean log
     }
     
-    return res; // Return populated analysis result
+    return hasilOperasi; // Hasil analisis penduduk kembali
 }
 
-// Unified state structure for checkMotion to reduce register pressure and improve cache locality.
-// Fields are ordered by size (4-byte, 2-byte, 1-byte) and then by first access order.
+// Struktur negara unified untuk checkMotion untuk mengurangi tekanan register dan meningkatkan cache lokalitas.
+// Ruas diperintahkan berdasarkan ukuran (4-byte, 2-byt, 1-bytes) dan kemudian dengan urutan akses pertama.
 struct MotionCheckState { 
-    // 4-byte fields (ordered by first access) 
-    size_t RESIZE_DIM;           // Stores the target width and height for the resized motion detection bitmap.
-    uint32_t motionCnt;          // Counts the number of consecutive frames that contain detected motion.
-    int sampleWidth;             // Stores the width of the downsampled image before the final resize operation.
-    int sampleHeight;            // Stores the height of the downsampled image before the final resize operation.
-    uint8_t* rgbBuf;             // Points to the memory buffer that holds the initial decoded RGB image.
-    uint8_t* currBuff;           // Points to the memory buffer that holds the current resized frame for comparison.
-    uint8_t* prevBuff;           // Points to the memory buffer that holds the previous resized frame for comparison.
-    uint8_t* changeMap;          // Points to the memory buffer that holds the visual debug map of changed pixels.
+    // Ruas 4-byte (dipesan oleh akses pertama) 
+    size_t RESIZE_DIM;           // Menyimpan lebar dan tinggi target untuk bit deteksi gerak yang diubah.
+    uint32_t motionCnt;          // Menghitung jumlah bingkai berturut-turut yang mengandung gerakan terdeteksi.
+    int sampleWidth;             // Menyimpan lebar gambar yang dikecilkan sebelum operasi pengukuran akhir.
+    int sampleHeight;            // Menyimpan tinggi gambar yang digemparkan sebelum operasi pengukuran akhir.
+    uint8_t* rgbBuf;             // Menunjuk ke penyangga memori yang menyimpan gambar RGB yang didekode pertama.
+    uint8_t* currBuff;           // Menunjuk ke penyangga memori yang menyimpan bingkai ukuran ulang saat ini untuk perbandingan.
+    uint8_t* prevBuff;           // Menunjuk ke penyangga memori yang menyimpan bingkai mempertimbangkan sebelumnya untuk perbandingan.
+    uint8_t* changeMap;          // Menunjuk ke penyangga memori yang menyimpan peta debug visual dari perubahan piksel.
 #if INCLUDE_NEW_JPG 
-    uint8_t* jpgBuf;             // Points to the workspace memory buffer for the JPEG encoder.
-    esp_jpeg_stream jpegHandle;  // Stores the handle and state data for the ESP32 JPEG stream.
+    uint8_t* jpgBuf;             // Menunjuk ke penyangga memori area kerja untuk enkoder JPEG.
+    esp_jpeg_stream jpegHandle;  // Menyimpan pegangan dan data negara untuk arus JPEG ESP32.
 #endif 
 
-    // 2-byte fields (ordered by first access) 
-    uint16_t reducer;            // Stores the frame reduction factor from the camera configuration.
+    // Ruas 2-byte (dipesan oleh akses pertama) 
+    uint16_t reducer;            // Menyimpan faktor pengurangan bingkai dari konfigurasi kamera.
 
-    // 1-byte fields (ordered by first access) 
-    bool isInitialized;          // Indicates if the state structure and memory buffers are fully allocated.
-    uint8_t fsizePtrPrev;        // Stores the index of the previous camera frame size to detect resolution changes.
-    uint8_t scaling;             // Stores the hardware scaling factor applied by the camera sensor.
-    uint8_t downsize;            // Stores the total downsampling factor applied to the camera image.
-    uint8_t lastColorDepth;      // Stores the color depth of the previously processed frame.
-    bool lastDbgMotion;          // Stores the state of the motion debug flag from the previous frame.
-    bool previousFrameValid;     // Indicates if the previous frame buffer contains valid data for comparison.
+    // 1-byte fields (dipesan oleh akses pertama) 
+    bool isInitialized;          // Menandakan apakah struktur negara dan penyangga memori sepenuhnya dialokasikan.
+    uint8_t fsizePtrPrev;        // Menyimpan indeks ukuran bingkai kamera sebelumnya untuk mendeteksi perubahan resolusi.
+    uint8_t scaling;             // Menyimpan faktor skala perangkat keras yang diterapkan oleh sensor kamera.
+    uint8_t downsize;            // Menyimpan total faktor penampakan yang diterapkan pada gambar kamera.
+    uint8_t lastColorDepth;      // Menyimpan kedalaman warna dari bingkai yang telah diproses sebelumnya.
+    bool lastDbgMotion;          // Menyimpan keadaan dari bendera debug gerak dari bingkai sebelumnya.
+    bool previousFrameValid;     // Menentukan apakah penyangga bingkai sebelumnya berisi data yang valid untuk perbandingan.
 };
 
-// Evaluates motion status and light level by comparing current camera frame against previous state.
-bool checkMotion(camera_fb_t* fb, bool motionStatus, bool lightLevelOnly) {
-    // check difference between current and previous image (subtract background)
-    // convert image from JPEG to downscaled RGB888 or 8 bit grayscale bitmap
-    static MotionCheckState state; // Zero-initialized by default
+// Mengevaluasi status gerak dan tingkat cahaya dengan membandingkan bingkai kamera saat ini dengan keadaan sebelumnya.
+bool checkMotion(camera_fb_t* penampungBingkai, bool statusDataGerakan, bool cahayaTingkatKhusus) {
+    // periksa perbedaan antara gambar sekarang dan sebelumnya (latar belakang subtract)
+    // ubah gambar dari JPEG ke RGB888 yang lebih kecil atau 8 bitmap skala abu-abu bit
+    static MotionCheckState state; // Nol-inisialisasi secara baku
     
     if (!state.isInitialized) {
         state.RESIZE_DIM = 96;
         state.fsizePtrPrev = 255;
-        if (ESP.getPsramSize() < 3 * ONEMEG) state.RESIZE_DIM = 64; // otherwise insufficient PSRAM (issue #706)
+        if (ESP.getPsramSize() < 3 * ONEMEG) state.RESIZE_DIM = 64; // sebaliknya PSRAM tidak cukup (isu #706)
         
-        // Pre-allocate debug buffers to prevent PSRAM fragmentation (pooling)
+        // penyangga debug pra-alokasi untuk mencegah fragmentasi PSRAM (pooling)
         constexpr size_t MAX_RESIZE_DIM = 96;
-        constexpr size_t MAX_CHANGE_MAP_SIZE = MAX_RESIZE_DIM * MAX_RESIZE_DIM * RGB888_BYTES; // 27,648 bytes
+        constexpr size_t MAX_CHANGE_MAP_SIZE = MAX_RESIZE_DIM * MAX_RESIZE_DIM * RGB888_BYTES; // 27,648 byte
         
         state.changeMap = (uint8_t*)ps_malloc(MAX_CHANGE_MAP_SIZE);
         if (!state.changeMap) {
@@ -767,9 +756,9 @@ bool checkMotion(camera_fb_t* fb, bool motionStatus, bool lightLevelOnly) {
             LOG_ERR("Failed to pre-allocate jpgBuf pool");
         }
 #endif
-        if (motionJpeg == nullptr) {
-            motionJpeg = (uint8_t*)ps_malloc(32 * 1024);
-            if (!motionJpeg) {
+        if (jpegGerakan == nullptr) {
+            jpegGerakan = (uint8_t*)ps_malloc(32 * 1024);
+            if (!jpegGerakan) {
                 LOG_ERR("Failed to pre-allocate motionJpeg pool");
             }
         }
@@ -777,85 +766,85 @@ bool checkMotion(camera_fb_t* fb, bool motionStatus, bool lightLevelOnly) {
         state.isInitialized = true;
     }
     
-    size_t RESIZE_DIM_SQ = state.RESIZE_DIM * state.RESIZE_DIM; // pixels in bitmap
-    if (fsizePtr > FRAMESIZE_SXGA) return false; // Abort if frame size index is invalid
+    size_t RESIZE_DIM_SQ = state.RESIZE_DIM * state.RESIZE_DIM; // piksel dalam bitmap
+    if (fsizePenunjuk > FRAMESIZE_SXGA) return false; // Batalkan bila ukuran bingkai indeks tidak valid
     
-    uint32_t dTime = millis(); // Start timing for performance logging
+    uint32_t dWaktu = millis(); // Mulai waktu untuk pencatatan kinerja
     
     if (state.rgbBuf == nullptr) {
         state.rgbBuf = (uint8_t*)heap_caps_aligned_calloc(
             16, 1, 
-            frameData[FRAMESIZE_SXGA].frameWidth * frameData[FRAMESIZE_SXGA].frameHeight * RGB888_BYTES / 8, 
+            dataBingkai[FRAMESIZE_SXGA].frameWidth * dataBingkai[FRAMESIZE_SXGA].frameHeight * RGB888_BYTES / 8, 
             MALLOC_CAP_SPIRAM 
         );
         if (state.rgbBuf == nullptr) {
             LOG_ERR("Failed to allocate rgbBuf");
-            return motionStatus; 
+            return statusDataGerakan; 
         }
     }
     
-    // calculate parameters for sample size when resolution changes
-    if (fsizePtr != state.fsizePtrPrev) {
-        state.fsizePtrPrev = fsizePtr;
-        state.scaling = frameData[fsizePtr].scaleFactor; 
-        state.reducer = frameData[fsizePtr].sampleRate; 
+    // menghitung parameter untuk ukuran cuplikan ketika resolusi berubah
+    if (fsizePenunjuk != state.fsizePtrPrev) {
+        state.fsizePtrPrev = fsizePenunjuk;
+        state.scaling = dataBingkai[fsizePenunjuk].scaleFactor; 
+        state.reducer = dataBingkai[fsizePenunjuk].sampleRate; 
         state.downsize = (1 << state.scaling) * state.reducer; 
-        state.sampleWidth = frameData[fsizePtr].frameWidth / state.downsize; 
-        state.sampleHeight = frameData[fsizePtr].frameHeight / state.downsize; 
+        state.sampleWidth = dataBingkai[fsizePenunjuk].frameWidth / state.downsize; 
+        state.sampleHeight = dataBingkai[fsizePenunjuk].frameHeight / state.downsize; 
         
 #if INCLUDE_NEW_JPG
         jpg2rgbClose(&state.jpegHandle); 
-        jpgReduce(fb->width, fb->height, state.downsize, &state.sampleWidth, &state.sampleHeight); 
-        if (!jpg2rgbOpen(&state.jpegHandle, state.sampleWidth, state.sampleHeight)) return motionStatus; 
+        jpgReduce(penampungBingkai->width, penampungBingkai->height, state.downsize, &state.sampleWidth, &state.sampleHeight); 
+        if (!jpg2rgbOpen(&state.jpegHandle, state.sampleWidth, state.sampleHeight)) return statusDataGerakan; 
 #endif
     }
 
 #if INCLUDE_NEW_JPG
-    if (!jpg2rgb(&state.jpegHandle, fb->buf, fb->len, state.rgbBuf)) {
-        return motionStatus; 
+    if (!jpg2rgb(&state.jpegHandle, penampungBingkai->buf, penampungBingkai->len, state.rgbBuf)) {
+        return statusDataGerakan; 
     }
 #else
-    if (!jpg2rgb((uint8_t*)fb->buf, fb->len, state.rgbBuf, state.scaling)) {
-        return motionStatus; 
+    if (!jpg2rgb((uint8_t*)penampungBingkai->buf, penampungBingkai->len, state.rgbBuf, state.scaling)) {
+        return statusDataGerakan; 
     }
 #endif
 
 #if ESP_ARDUINO_VERSION >= ESP_ARDUINO_VERSION_VAL(3, 3, 0)
-    if (colorDepth == GRAYSCALE_BYTES) {
+    if (warnaKedalaman == GRAYSCALE_BYTES) {
         rgbToGray(state.rgbBuf, state.sampleWidth, state.sampleHeight); 
     }
 #endif
     LOG_VRB("JPEG to rescaled %s bitmap conversion %u bytes in %lums", 
-            colorDepth == RGB888_BYTES ? "color" : "grayscale", 
-            (unsigned)(state.sampleWidth * state.sampleHeight * colorDepth), 
-            (unsigned long)(millis() - dTime)); 
+            warnaKedalaman == RGB888_BYTES ? "color" : "grayscale", 
+            (unsigned)(state.sampleWidth * state.sampleHeight * warnaKedalaman), 
+            (unsigned long)(millis() - dWaktu)); 
 #if INCLUDE_DRONE
-    // perform optical flow processing in camDrone.cpp
-    if (fsizePtr == 3 || fsizePtr == 17 || fsizePtr == 22) {
-      LOG_WRN("Frame type %s is invalid for drone analysis", frameData[fsizePtr].frameSizeStr);
+    // Proses aliran optik di camDrone.cpp
+    if (fsizePenunjuk == 3 || fsizePenunjuk == 17 || fsizePenunjuk == 22) {
+      LOG_WRN("Frame type %s is invalid for drone analysis", dataBingkai[fsizePenunjuk].frameSizeStr);
     } else opticalFlow(state.rgbBuf, state.sampleWidth, state.sampleHeight);
 #endif  
   
-    // allocate buffer space on heap
-    size_t currBuffSize = 0;
-    size_t changeMapSize = 0;
-    if (!checkedImageBytes(state.RESIZE_DIM, state.RESIZE_DIM, colorDepth, currBuffSize) ||
-        !checkedImageBytes(state.RESIZE_DIM, state.RESIZE_DIM, RGB888_BYTES, changeMapSize)) {
+    // alokasikan ruang penyangga pada heap
+    size_t kiniTampunganUkuranData = 0;
+    size_t perubahanPetaUkuranData = 0;
+    if (!checkedImageBytes(state.RESIZE_DIM, state.RESIZE_DIM, warnaKedalaman, kiniTampunganUkuranData) ||
+        !checkedImageBytes(state.RESIZE_DIM, state.RESIZE_DIM, RGB888_BYTES, perubahanPetaUkuranData)) {
         LOG_ERR("motionDetect: image dimensions are too large");
-        return motionStatus;
+        return statusDataGerakan;
     }
     
-    // Buffers are pre-allocated during initialization to prevent PSRAM fragmentation (pooling).
-    // No dynamic allocation or deallocation is performed here.
+    // Penyangga pra-alokasi selama inisialisasi untuk mencegah fragmentasi PSRAM (terlibat).
+    // Tidak ada alokasi dinamis atau deallocation dilakukan di sini.
     
-    // Reset motionJpegLen when debug motion is disabled to ensure fresh encoding next time
-    if (!dbgMotion) {
-        motionJpegLen = 0;
+    // Reset gerakanJpegPanjang ketika gerakan debug tidak aktif untuk memastikan pengkodean segar waktu berikutnya
+    if (!debugGerakan) {
+        gerakanJpegPanjang = 0;
     }
-    state.lastDbgMotion = dbgMotion; 
+    state.lastDbgMotion = debugGerakan; 
 
-    bool depthChanged = (colorDepth != state.lastColorDepth); 
-    bool reallocNeeded = (state.currBuff == nullptr || depthChanged); 
+    bool kedalamanBerubah = (warnaKedalaman != state.lastColorDepth); 
+    bool reallocNeeded = (state.currBuff == nullptr || kedalamanBerubah); 
     
     if (reallocNeeded) {
         if (state.currBuff) free(state.currBuff); 
@@ -863,81 +852,81 @@ bool checkMotion(camera_fb_t* fb, bool motionStatus, bool lightLevelOnly) {
         state.currBuff = nullptr;
         state.prevBuff = nullptr;
         
-        state.currBuff = (uint8_t*)ps_malloc(currBuffSize); 
+        state.currBuff = (uint8_t*)ps_malloc(kiniTampunganUkuranData); 
         if (!state.currBuff) {
             LOG_ERR("Failed to allocate currBuff");
-            return motionStatus; 
+            return statusDataGerakan; 
         }
         
-        state.prevBuff = (uint8_t*)ps_malloc(currBuffSize); 
+        state.prevBuff = (uint8_t*)ps_malloc(kiniTampunganUkuranData); 
         if (!state.prevBuff) {
             LOG_ERR("Failed to allocate prevBuff");
             free(state.currBuff); 
             state.currBuff = nullptr;
-            return motionStatus;
+            return statusDataGerakan;
         }
         
-        state.lastColorDepth = colorDepth; 
+        state.lastColorDepth = warnaKedalaman; 
     }
 
-    dTime = millis(); 
-    rescaleImage(state.rgbBuf, state.sampleWidth, state.sampleHeight, state.currBuff, state.RESIZE_DIM, state.RESIZE_DIM, colorDepth);
+    dWaktu = millis(); 
+    rescaleImage(state.rgbBuf, state.sampleWidth, state.sampleHeight, state.currBuff, state.RESIZE_DIM, state.RESIZE_DIM, warnaKedalaman);
     LOG_VRB("Bitmap rescale to %u bytes in %lums", 
-            (unsigned)currBuffSize, 
-            (unsigned long)(millis() - dTime));
-    if (!state.previousFrameValid || depthChanged) {
-        memcpy(state.prevBuff, state.currBuff, currBuffSize);
+            (unsigned)kiniTampunganUkuranData, 
+            (unsigned long)(millis() - dWaktu));
+    if (!state.previousFrameValid || kedalamanBerubah) {
+        memcpy(state.prevBuff, state.currBuff, kiniTampunganUkuranData);
         state.previousFrameValid = true;
     }
 
-    dTime = millis(); 
+    dWaktu = millis(); 
     
     MotionAnalysisResult analysis = analyzeMotionFrame(
-        state.currBuff, state.prevBuff, currBuffSize, colorDepth, 
+        state.currBuff, state.prevBuff, kiniTampunganUkuranData, warnaKedalaman, 
         state.RESIZE_DIM, RESIZE_DIM_SQ, state.changeMap
 #if INCLUDE_NEW_JPG
         , state.jpgBuf
 #endif
     ); 
 
-    lightLevel = analysis.lightLevel; // light value as a %
-    nightTime = isNight(nightSwitch); 
+    lightLevel = analysis.lightLevel; // nilai cahaya sebagai sebuah %
+    waktuMalam = isNight(sakelarMalam); 
     
-    std::swap(state.currBuff, state.prevBuff); // save image for next comparison
+    std::swap(state.currBuff, state.prevBuff); // simpan gambar untuk perbandingan berikutnya
     LOG_VRB("Detected %u changes, threshold %u, light level %u, in %lums", 
             (unsigned)analysis.changeCount, 
             (unsigned)analysis.moveThreshold, 
             (unsigned)lightLevel, 
-            (unsigned long)(millis() - dTime));
-    if (lightLevelOnly) {
-        return false; // no motion checking, only calc of light level
+            (unsigned long)(millis() - dWaktu));
+    if (cahayaTingkatKhusus) {
+        return false; // tidak ada pemeriksaan gerak, hanya calc tingkat cahaya
     }
     
-    if (!dbgMotion) {
-        // normal motion detection
-        dTime = millis(); 
-        if (!nightTime && analysis.changeCount > analysis.moveThreshold) {
+    if (!debugGerakan) {
+        // deteksi gerak normal
+        dWaktu = millis(); 
+        if (!waktuMalam && analysis.changeCount > analysis.moveThreshold) {
             LOG_VRB("### Change detected");
-            state.motionCnt++; // number of consecutive changes
-            // need minimum sequence of changes to signal valid movement
-            if (!motionStatus && state.motionCnt >= detectMotionFrames) {
+            state.motionCnt++; // jumlah dari perubahan berturut-turut
+            // perlu urutan minimum dari perubahan untuk sinyal pergerakan yang valid
+            if (!statusDataGerakan && state.motionCnt >= deteksiGerakanBingkaiTotal) {
                 LOG_VRB("***** Motion - START");
-                motionStatus = true; // motion started
+                statusDataGerakan = true; // mosi dimulai
 #if INCLUDE_TINYML
-                // pass image to TinyML for classification
-                if (mlUse) {
-                    tinyMlCurrBuff = state.currBuff; // Resolve shadowing: point TinyML buffer to active frame
+                // pass gambar ke TinyML untuk klasifikasi
+                if (mlGunakan) {
+                    tinyMlKiniTampungan = state.currBuff; // Resolve penbayangan: menunjuk penyangga TinyML ke bingkai aktif
                     if (!tinyMLclassify(state.RESIZE_DIM)) {
-                        state.motionCnt = 0; // not classified, so cancel motion
-                        motionStatus = false; 
+                        state.motionCnt = 0; // tidak diklasifikasikan, jadi batalkan mosi
+                        statusDataGerakan = false; 
                     }
                 }
 #endif
-                dTime = millis(); 
+                dWaktu = millis(); 
 #if INCLUDE_MQTT
-                if (mqtt_active && state.motionCnt) {
-                    snprintf(jsonBuff, JSON_BUFF_LEN, "{\"MOTION\":\"ON\",\"TIME\":\"%s\"}", esp_log_system_timestamp()); 
-                    mqttPublish(jsonBuff); 
+                if (mqtt_Aktif && state.motionCnt) {
+                    snprintf(tampunganJson, JSON_BUFF_LEN, "{\"MOTION\":\"ON\",\"TIME\":\"%s\"}", esp_log_system_timestamp()); 
+                    mqttPublish(tampunganJson); 
                     mqttPublishPath("motion", "on"); 
 #if INCLUDE_HASIO
                     mqttPublishPath("cmd", "still"); 
@@ -949,20 +938,20 @@ bool checkMotion(camera_fb_t* fb, bool motionStatus, bool lightLevelOnly) {
             state.motionCnt = 0; 
         }
   
-        if (motionStatus && !state.motionCnt) {
-            // insufficient change or motion not classified
+        if (statusDataGerakan && !state.motionCnt) {
+            // perubahan atau gerak tidak cukup diklasifikasikan
             LOG_VRB("***** Motion - STOP");
-            motionStatus = false; // motion stopped
+            statusDataGerakan = false; // motion dihentikan
 #if INCLUDE_MQTT
-            if (mqtt_active) {
-                snprintf(jsonBuff, JSON_BUFF_LEN, "{\"MOTION\":\"OFF\",\"TIME\":\"%s\"}", esp_log_system_timestamp());
-                mqttPublish(jsonBuff);
+            if (mqtt_Aktif) {
+                snprintf(tampunganJson, JSON_BUFF_LEN, "{\"MOTION\":\"OFF\",\"TIME\":\"%s\"}", esp_log_system_timestamp());
+                mqttPublish(tampunganJson);
                 mqttPublishPath("motion", "off");
             }
 #endif
         } 
         
-        if (motionStatus) {
+        if (statusDataGerakan) {
             LOG_VRB("*** Motion - ongoing %lu frames", (unsigned long)state.motionCnt);
         }
     }
@@ -971,62 +960,62 @@ bool checkMotion(camera_fb_t* fb, bool motionStatus, bool lightLevelOnly) {
         checkMemory(); 
     }
     LOG_VRB("============================"); 
-    // motionStatus indicates whether motion previously ongoing or not
-    return nightTime ? false : motionStatus; 
+    // statusDataGerakan mengindikasikan apakah gerak sebelumnya sedang berjalan atau tidak
+    return waktuMalam ? false : statusDataGerakan; 
 }
 
 /*****************************************************************************************************/
 
 #if INCLUDE_NEW_JPG
 
-// Need to have installed espressif__esp_new_jpeg library
+// Memerlukan pustaka espressif__esp_new_jpeg
 
-static void jpgReduce(int inWidth, int inHeight, uint8_t downsize, int* outWidth, int* outHeight) {
-  // downsize then round width and height up to the nearest multiple of 8 while preserving the aspect ratio
-  if (downsize == 0 || inWidth <= 0 || inHeight <= 0) {
-    if (outWidth) *outWidth = 0;
-    if (outHeight) *outHeight = 0;
+static void jpgReduce(int masukLebar, int masukTinggi, uint8_t downsize, int* keluarLebar, int* keluarTinggi) {
+  // kecilkan kemudian lebar bulat dan tinggi hingga ke kelipatan terdekat dari 8 ketika mengawetkan rasio aspek
+  if (downsize == 0 || masukLebar <= 0 || masukTinggi <= 0) {
+    if (keluarLebar) *keluarLebar = 0;
+    if (keluarTinggi) *keluarTinggi = 0;
     return;
   }
-  uint8_t roundTo8 = 8; // new width and height must be multiples of 8
-  // Calculate the original aspect ratio 
-  inWidth /= downsize;
-  inHeight /= downsize;
-  if (inHeight == 0) inHeight = 1; // Prevent division by zero if downsize exceeds image dimensions
-  if (inWidth == 0) inWidth = 1;
-  float aspectRatio = (float)(inWidth) / inHeight;
+  uint8_t roundKe8 = 8; // lebar dan tinggi baru harus kelipatan dari 8
+  // Menghitung rasio aspek asli 
+  masukLebar /= downsize;
+  masukTinggi /= downsize;
+  if (masukTinggi == 0) masukTinggi = 1; // Mencegah pembagian dengan nol jika perampingan lebih dari dimensi gambar
+  if (masukLebar == 0) masukLebar = 1;
+  float aspectRasio = (float)(masukLebar) / masukTinggi;
 
   auto roundUpToMultiple = [](int n, int m) {
-    // round n up to the nearest multiple of m
+    // putaran n sampai ke ke ke beberapa terdekat dari m
     return ((n + m - 1) / m) * m;
   };
 
-  // determine larger dimension
-  int newLarger = inWidth;
-  int newSmaller = inHeight;   
-  if (inWidth < inHeight) {
-    newLarger = inHeight;
-    newSmaller = inWidth;
+  // menentukan dimensi yang lebih besar
+  int newLarger = masukLebar;
+  int newSmaller = masukTinggi;   
+  if (masukLebar < masukTinggi) {
+    newLarger = masukTinggi;
+    newSmaller = masukLebar;
   }
 
-  // Round the larger dimension up to the nearest multiple of 8.
-  newLarger = roundUpToMultiple(inWidth, roundTo8);
+  // Putaran dimensi yang lebih besar hingga ke kelipatan terdekat dari 8.
+  newLarger = roundUpToMultiple(masukLebar, roundKe8);
   
-  // Calculate the new smaller based on the new larger and original aspect ratio, then round up.
-  newSmaller = (int)(ceil((float)newLarger / aspectRatio));
-  newSmaller = roundUpToMultiple(newSmaller, roundTo8);
+  // Hitung rasio aspek yang lebih kecil yang baru dan asli, lalu bulatkan.
+  newSmaller = (int)(ceil((float)newLarger / aspectRasio));
+  newSmaller = roundUpToMultiple(newSmaller, roundKe8);
 
-  // update the values to return
-  *outWidth = newLarger;
-  *outHeight = newSmaller;
-  if (inWidth < inHeight) {
-    *outWidth = newSmaller;
-    *outHeight = newLarger;
+  // perbarui nilai untuk dikembalikan
+  *keluarLebar = newLarger;
+  *keluarTinggi = newSmaller;
+  if (masukLebar < masukTinggi) {
+    *keluarLebar = newSmaller;
+    *keluarTinggi = newLarger;
   }
 }
 
 static bool jpg2rgbOpen(esp_jpeg_stream_handle_t jpegHandle, uint16_t width, uint16_t height) {
-  // configure jpeg handler
+  // konfigurasi penangan jpeg
   jpeg_dec_config_t config = DEFAULT_JPEG_DEC_CONFIG();
   config.output_type = JPEG_PIXEL_FORMAT_RGB888;
   config.rotate = JPEG_ROTATE_0D;
@@ -1034,14 +1023,14 @@ static bool jpg2rgbOpen(esp_jpeg_stream_handle_t jpegHandle, uint16_t width, uin
   config.scale.height = height;
   jpegHandle->output_type = JPEG_PIXEL_FORMAT_RGB888;
 
-  // Create jpeg_dec handle
-  jpeg_error_t ret = jpeg_dec_open(&config, &jpegHandle->jpeg_dec);
-  if (ret != JPEG_ERR_OK) {
-    LOG_ERR("Unable to create jpeg decoder handle: %d", ret);
+  // Buat handle jpeg_dec
+  jpeg_error_t hasilBalik = jpeg_dec_open(&config, &jpegHandle->jpeg_dec);
+  if (hasilBalik != JPEG_ERR_OK) {
+    LOG_ERR("Unable to create jpeg decoder handle: %d", hasilBalik);
     return false;
   }
 
-  // Create io_callback handle
+  // Buat handel io_callback
   jpegHandle->jpeg_io = (jpeg_dec_io_t*)calloc(1, sizeof(jpeg_dec_io_t));
   if (jpegHandle->jpeg_io == NULL) {
     LOG_ERR("Insufficient memory to create input handle");
@@ -1049,7 +1038,7 @@ static bool jpg2rgbOpen(esp_jpeg_stream_handle_t jpegHandle, uint16_t width, uin
     return false;
   }
 
-  // Create out_info handle
+  // Buat handle _info
   jpegHandle->out_info = (jpeg_dec_header_info_t*)calloc(1, sizeof(jpeg_dec_header_info_t));
   if (jpegHandle->out_info == NULL) {
     LOG_ERR("Insufficient memory to create output handle");
@@ -1059,33 +1048,33 @@ static bool jpg2rgbOpen(esp_jpeg_stream_handle_t jpegHandle, uint16_t width, uin
   return true;
 }
 
-static bool jpg2rgb(esp_jpeg_stream_handle_t jpegHandle, uint8_t* inputBuf, int inputLen, uint8_t* outputBuf) {
-  // decode jpeg to rgb888
-  // Set input buffer and buffer len to io_callback
-  jpegHandle->jpeg_io->inbuf = inputBuf;
-  jpegHandle->jpeg_io->inbuf_len = inputLen;
+static bool jpg2rgb(esp_jpeg_stream_handle_t jpegHandle, uint8_t* wadahMasukan, int panjangMasukan, uint8_t* wadahKeluaran) {
+  // decode jpeg ke rgb888
+  // Atur buffer masukan dan buffer len ke io_callback
+  jpegHandle->jpeg_io->inbuf = wadahMasukan;
+  jpegHandle->jpeg_io->inbuf_len = panjangMasukan;
 
-  // Parse jpeg header and get image for decoder
-  jpeg_error_t ret = jpeg_dec_parse_header(jpegHandle->jpeg_dec, jpegHandle->jpeg_io, jpegHandle->out_info);
-  if (ret != JPEG_ERR_OK) {
-    LOG_ERR("Failed to parse jpeg header: %d", ret);
+  // Parse jpeg header dan dapatkan gambar untuk decoder
+  jpeg_error_t hasilBalik = jpeg_dec_parse_header(jpegHandle->jpeg_dec, jpegHandle->jpeg_io, jpegHandle->out_info);
+  if (hasilBalik != JPEG_ERR_OK) {
+    LOG_ERR("Failed to parse jpeg header: %d", hasilBalik);
     return false;
   }
 
-  // decode jpeg into outputBuf
-  jpegHandle->jpeg_io->outbuf = outputBuf;
-  ret = jpeg_dec_process(jpegHandle->jpeg_dec, jpegHandle->jpeg_io);
-  if (ret != JPEG_ERR_OK) {
-    LOG_ERR("Failed to decode jpeg: %d", ret);
+  // decode jpeg kedalam keluaranBuf
+  jpegHandle->jpeg_io->outbuf = wadahKeluaran;
+  hasilBalik = jpeg_dec_process(jpegHandle->jpeg_dec, jpegHandle->jpeg_io);
+  if (hasilBalik != JPEG_ERR_OK) {
+    LOG_ERR("Failed to decode jpeg: %d", hasilBalik);
     return false;
   }
   return true;
 }
 
 static bool jpg2rgbClose(esp_jpeg_stream_handle_t jpegHandle) {
-  // remove old stream handles when resolution changes and nullify pointers to prevent double-free
+  // hapus stream lama menangani ketika perubahan resolusi dan cegah penunjuk untuk mencegah free-ganda
   if (jpegHandle == nullptr) return false;
-  jpeg_error_t ret = jpeg_dec_close(jpegHandle->jpeg_dec);
+  jpeg_error_t hasilBalik = jpeg_dec_close(jpegHandle->jpeg_dec);
   if (jpegHandle->jpeg_io) {
     free(jpegHandle->jpeg_io);
     jpegHandle->jpeg_io = nullptr;
@@ -1095,73 +1084,73 @@ static bool jpg2rgbClose(esp_jpeg_stream_handle_t jpegHandle) {
     jpegHandle->out_info = nullptr;
   }
   jpegHandle->jpeg_dec = NULL;
-  return ret == JPEG_ERR_OK;
+  return hasilBalik == JPEG_ERR_OK;
 }
 
-static size_t rgb2jpg(uint8_t* rgb888, int width, int height, int qual, uint8_t* outputBuf) {
-  // encode rgb888 to jpeg, reinitialize if dimension or quality changes to prevent state corruption
-  static bool firstCall = true;
+static size_t rgb2jpg(uint8_t* rgb888, int width, int height, int mutu, uint8_t* wadahKeluaran) {
+  // encode rgb888 ke jpeg, reinitialisasikan apakah dimensi atau kualitas perubahan untuk mencegah korupsi negara
+  static bool panggilanPertama = true;
   static jpeg_enc_handle_t jpeg_enc = NULL;
-  static int lastWidth = 0;
-  static int lastHeight = 0;
-  static int lastQual = 0;
-  static int bufLen = 0;
-  jpeg_error_t ret = JPEG_ERR_OK;
+  static int lebarTerakhir = 0;
+  static int tinggiTerakhir = 0;
+  static int mutuTerakhir = 0;
+  static int wadahPanjang = 0;
+  jpeg_error_t hasilBalik = JPEG_ERR_OK;
 
-  int currentBufLen = width * height * RGB888_BYTES;
-  if (firstCall || lastWidth != width || lastHeight != height || lastQual != qual || bufLen != currentBufLen) {
+  int saatIniWadahPanjang = width * height * RGB888_BYTES;
+  if (panggilanPertama || lebarTerakhir != width || tinggiTerakhir != height || mutuTerakhir != mutu || wadahPanjang != saatIniWadahPanjang) {
     if (jpeg_enc != NULL) {
       jpeg_enc_close(jpeg_enc);
       jpeg_enc = NULL;
     }
-    firstCall = false;
-    lastWidth = width;
-    lastHeight = height;
-    lastQual = qual;
-    bufLen = currentBufLen;
+    panggilanPertama = false;
+    lebarTerakhir = width;
+    tinggiTerakhir = height;
+    mutuTerakhir = mutu;
+    wadahPanjang = saatIniWadahPanjang;
 
-    // configure encoder
-    jpeg_enc_config_t jpeg_enc_cfg = DEFAULT_JPEG_ENC_CONFIG();
-    jpeg_enc_cfg.width = width;
-    jpeg_enc_cfg.height = height;
-    jpeg_enc_cfg.src_type = JPEG_PIXEL_FORMAT_RGB888;
-    jpeg_enc_cfg.subsampling = JPEG_SUBSAMPLE_420;
-    jpeg_enc_cfg.quality = qual;
-    jpeg_enc_cfg.rotate = JPEG_ROTATE_0D;
-    jpeg_enc_cfg.task_enable = false;
-    jpeg_enc_cfg.hfm_task_priority = 13;
-    jpeg_enc_cfg.hfm_task_core = 1;
+    // konfigurasi penyandi
+    jpeg_enc_config_t jpeg_Enc_Setelan = DEFAULT_JPEG_ENC_CONFIG();
+    jpeg_Enc_Setelan.width = width;
+    jpeg_Enc_Setelan.height = height;
+    jpeg_Enc_Setelan.src_type = JPEG_PIXEL_FORMAT_RGB888;
+    jpeg_Enc_Setelan.subsampling = JPEG_SUBSAMPLE_420;
+    jpeg_Enc_Setelan.quality = mutu;
+    jpeg_Enc_Setelan.rotate = JPEG_ROTATE_0D;
+    jpeg_Enc_Setelan.task_enable = false;
+    jpeg_Enc_Setelan.hfm_task_priority = 13;
+    jpeg_Enc_Setelan.hfm_task_core = 1;
 
-    // open encoder
-    ret = jpeg_enc_open(&jpeg_enc_cfg, &jpeg_enc);
-    if (ret != JPEG_ERR_OK) {
-      LOG_ERR("Failed to open encoder: %d", ret);
+    // buka penyandi
+    hasilBalik = jpeg_enc_open(&jpeg_Enc_Setelan, &jpeg_enc);
+    if (hasilBalik != JPEG_ERR_OK) {
+      LOG_ERR("Failed to open encoder: %d", hasilBalik);
       return 0;
     }
   }
 
   // encoding
-  int jpgLen = 0;
-  ret = jpeg_enc_process(jpeg_enc, rgb888, bufLen, outputBuf, bufLen, &jpgLen);
-  if (ret != JPEG_ERR_OK) LOG_ERR("Failed to encode: %d", ret);
+  int jpgPanjang = 0;
+  hasilBalik = jpeg_enc_process(jpeg_enc, rgb888, wadahPanjang, wadahKeluaran, wadahPanjang, &jpgPanjang);
+  if (hasilBalik != JPEG_ERR_OK) LOG_ERR("Failed to encode: %d", hasilBalik);
 
-  return (size_t)jpgLen;
+  return (size_t)jpgPanjang;
 }
 
 #else
 
 #if ESP_ARDUINO_VERSION >= ESP_ARDUINO_VERSION_VAL(3, 3, 0)
 
-// based on jpg2rgb888() from esp32-camera/to_bmp.c for access to rescaling
+// Mengacu pada jpg2rgb888() dari esp32-camera/to_bmp.c untuk mengubah skala
 
-static uint8_t work[3100]; // Default size is 3.1kB for JPEG decoder
+static uint8_t work[3100]; // Ukuran bakunya 3.1kB untuk kode sandi JPEG
 
-static bool jpg2rgb(const uint8_t* src, size_t src_len, uint8_t* out, uint8_t scale) {
-  esp_jpeg_image_cfg_t jpeg_cfg = {
+static bool jpg2rgb(const uint8_t* src, size_t src_Panjang, uint8_t* keluar, uint8_t scale) {
+  esp_jpeg_image_cfg_t jpeg_Setelan = {
       .indata = (uint8_t *)src,
-      .indata_size = src_len,
-      .outbuf = out,
-      .outbuf_size = UINT32_MAX, // sic @todo: this is very bold assumption, keeping this like this for now, not to break existing code
+      .indata_size = src_Panjang,
+      .outbuf = keluar,
+      .outbuf_size = UINT32_MAX, // Pertahankan asumsi ini demi kompatibilitas. Periksa kembali sebelum mengubahnya.
       .out_format = JPEG_IMAGE_FORMAT_RGB888,
       .out_scale = (esp_jpeg_image_scale_t)scale,
       .flags = {.swap_color_bytes = 0},
@@ -1170,17 +1159,17 @@ static bool jpg2rgb(const uint8_t* src, size_t src_len, uint8_t* out, uint8_t sc
         .working_buffer_size = sizeof(work)
       }
   };
-  esp_jpeg_image_output_t output_img = {};
-  esp_err_t res = esp_jpeg_decode(&jpeg_cfg, &output_img);
-  if (res != ESP_OK) LOG_WRN("jpg2rgb failure: %s", espErrMsg(res)); 
-  return (res == ESP_OK);
+  esp_jpeg_image_output_t keluaran_Img = {};
+  esp_err_t hasilOperasi = esp_jpeg_decode(&jpeg_Setelan, &keluaran_Img);
+  if (hasilOperasi != ESP_OK) LOG_WRN("jpg2rgb failure: %s", espErrMsg(hasilOperasi)); 
+  return (hasilOperasi == ESP_OK);
 }
 
 #else
 
-// for arduino-esp32 versions 3.2.1 or earlier
+// untuk arduino-esp32 versi 3.2.1 atau sebelumnya
 
-/************* copied and modified from esp32-camera/to_bmp.c to access jpg_scale_t *****************/
+/************* disalin dan dimodifikasi dari esp32-kamera/ke_bmp.c untuk mengakses jpg_scale_size_t *****************/
 
 typedef struct {
   uint16_t width;
@@ -1190,12 +1179,12 @@ typedef struct {
   uint8_t *output;
 } rgb_jpg_decoder;
 
-static bool _rgb_write(void * arg, uint16_t x, uint16_t y, uint16_t w, uint16_t h, uint8_t *data) {
-  // mpjpeg2sd: modified to generate 24 bit RGB or 8 bit grayscale
-  rgb_jpg_decoder * jpeg = (rgb_jpg_decoder *)arg;
+static bool _rgb_write(void * argumen, uint16_t x, uint16_t y, uint16_t w, uint16_t h, uint8_t *data) {
+  // mpjpeg2sd: dimodifikasi untuk menghasilkan 24 bit RGB atau 8 bit grayscale
+  rgb_jpg_decoder * jpeg = (rgb_jpg_decoder *)argumen;
   if (!data){
     if (x == 0 && y == 0) {
-      // write start
+      // tulis awal
       jpeg->width = w;
       jpeg->height = h;
     } 
@@ -1206,20 +1195,20 @@ static bool _rgb_write(void * arg, uint16_t x, uint16_t y, uint16_t w, uint16_t 
   size_t t = y * jw;
   size_t b = t + (h * jw);
   size_t l = x * RGB888_BYTES;
-  uint8_t *out = jpeg->output+jpeg->data_offset;
-  uint8_t *o = out;
+  uint8_t *keluar = jpeg->output+jpeg->data_offset;
+  uint8_t *o = keluar;
   size_t iy, ix;
   w *= RGB888_BYTES;
-  uint8_t stride = (colorDepth == RGB888_BYTES) ? GRAYSCALE_BYTES : RGB888_BYTES; // stride is inverse of colorDepth
+  uint8_t stride = (warnaKedalaman == RGB888_BYTES) ? GRAYSCALE_BYTES : RGB888_BYTES; // Langkah berbanding terbalik dengan kedalaman warna
   for (iy=t; iy<b; iy+=jw) {
-    o = out+(iy+l)/stride;
+    o = keluar+(iy+l)/stride;
     for (ix=0; ix<w; ix+=RGB888_BYTES) {
-      if (colorDepth == RGB888_BYTES) {
+      if (warnaKedalaman == RGB888_BYTES) {
         o[ix] = data[ix+2];
         o[ix+1] = data[ix+1];
         o[ix+2] = data[ix];
       } else {
-        // simple average for grayscale (matching original behaviour)
+        // sederhana rata-rata untuk skala abu-abu (cocok perilaku asli)
         o[ix / RGB888_BYTES] = (uint8_t)((data[ix + 2] + data[ix + 1] + data[ix]) / RGB888_BYTES);
       }
     }
@@ -1228,22 +1217,22 @@ static bool _rgb_write(void * arg, uint16_t x, uint16_t y, uint16_t w, uint16_t 
   return true;
 }
 
-static unsigned int _jpg_read(void * arg, size_t index, uint8_t *buf, size_t len) {
-  rgb_jpg_decoder * jpeg = (rgb_jpg_decoder *)arg;
+static unsigned int _jpg_read(void * argumen, size_t index, uint8_t *buf, size_t len) {
+  rgb_jpg_decoder * jpeg = (rgb_jpg_decoder *)argumen;
   if (buf) memcpy(buf, jpeg->input + index, len);
   return len;
 }
 
-static bool jpg2rgb(const uint8_t* src, size_t src_len, uint8_t* out, uint8_t scale) {
+static bool jpg2rgb(const uint8_t* src, size_t src_Panjang, uint8_t* keluar, uint8_t scale) {
   rgb_jpg_decoder jpeg;
   jpeg.width = 0;
   jpeg.height = 0;
   jpeg.input = src;
-  jpeg.output = out;
+  jpeg.output = keluar;
   jpeg.data_offset = 0;
-  esp_err_t res = esp_jpg_decode(src_len, (jpg_scale_t)scale, _jpg_read, _rgb_write, (void*)&jpeg);
-  if (res != ESP_OK) LOG_WRN("jpg2rgb failure: %s", espErrMsg(res)); 
-  return (res == ESP_OK);
+  esp_err_t hasilOperasi = esp_jpg_decode(src_Panjang, (jpg_scale_t)scale, _jpg_read, _rgb_write, (void*)&jpeg);
+  if (hasilOperasi != ESP_OK) LOG_WRN("jpg2rgb failure: %s", espErrMsg(hasilOperasi)); 
+  return (hasilOperasi == ESP_OK);
 }
 
 #endif // ESP_ARDUINO_VERSION
@@ -1252,6 +1241,6 @@ static bool jpg2rgb(const uint8_t* src, size_t src_len, uint8_t* out, uint8_t sc
 
 #else 
 // dummies
-bool isNight(uint8_t nightSwitch) {return false;}
+bool isNight(uint8_t sakelarMalam) {return false;}
 
 #endif // AUXILIARY

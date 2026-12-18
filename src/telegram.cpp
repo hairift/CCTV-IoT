@@ -1,11 +1,11 @@
 
-// Simple generic Telegram bot supporting:
-// - message interaction
-// - photo upload
-// - file upload (avoid using simultaneously with file upload via ftp, smtp, or browser)
-// Add custom processing to appSetupTelegram() in appSpecific.cpp
+// Robot Telegram generik yang mendukung:
+// - interaksi pesan
+// - foto upload
+// - berkas upload (tanpa menggunakan secara simultan dengan file upload via ftp, smtp, atau peramban)
+// Tambahkan pemrosesan khusus di appSetupTelegram() dalam appSpecific.cpp
 //
-// Using ideas from:
+// Menggunakan ide dari:
 // - https://github.com/jameszah/ESP32-CAM-Video-Telegram
 // - https://github.com/cotestatnt/AsyncTelegram2
 // 
@@ -16,10 +16,10 @@
 
 #if INCLUDE_TGRAM
 #define TELEGRAM_HOST "api.telegram.org"
-#define LONG_POLL 60 // how long in secs to keep connection open without reply                            
-#define MAX_HTTP_MSG 2048 // max size of buffer for HTTP request or response body
-#define FORM_OFFSET 256 // offset in tgramBuff to prepare form data
-#define MAX_TGRAM_SIZE (50 * ONEMEG) // max size for Telegram file upload
+#define LONG_POLL 60 // Lama koneksi dipertahankan tanpa balasan dalam detik
+#define MAX_HTTP_MSG 2048 // Ukuran maksimum penyangga permintaan atau respons HTTP
+#define FORM_OFFSET 256 // Ofset data formulir pada penyangga Telegram
+#define MAX_TGRAM_SIZE (50 * ONEMEG) // Batas ukuran unggahan Telegram
 
 #define HTTP_VER "HTTP/1.1"
 #define HTTP_CODE HTTP_VER " %d %*s\r"
@@ -33,145 +33,145 @@
 #define PARSE_MODE ",\"parse_mode\":\"%s\"}"
 #define END_BOUNDARY "\r\n--" BOUNDARY_VAL "--\r\n"
 
-// set via web interface
-bool tgramUse = false;
+// Diatur melalui antarmuka web
+bool tgramGunakan = false;
 char tgramToken[MAX_PWD_LEN] = "";
 char tgramChatId[MAX_IP_LEN] = "";
 
 char tgramHdr[FILE_NAME_LEN];
-static char keyValue[100] = {0}; // holds value for searched key in JSON response
-static char* tgramBuff = NULL; // holds sent then received data
-static int32_t lastUpdate = 0;
+static char nilaiKunci[100] = {0}; // memiliki nilai untuk kunci yang dicari dalam respon JSON
+static char* tgramTampungan = NULL; // menahan dikirim kemudian menerima data
+static int32_t perbaruiTerakhir = 0;
 
-TaskHandle_t telegramHandle = NULL;
+TaskHandle_t telegramPegangan = NULL;
 NetworkClientSecure tclient;
 
 static inline bool connectTelegram() {
-  // Connect to Telegram server if not already connected
+  // Sambungkan ke server Telegram jika belum tersambung
   return remoteServerConnect(tclient, TELEGRAM_HOST, HTTPS_PORT, TGRAMCONN);
 }
 
-static bool searchJsonResponse(const char* keyName) {
-  // search json to extract value for given key, must end with a colon
-  char* keyPtr = strstr(tgramBuff, keyName);
-  if (keyPtr == NULL) return false;
-  char* startItem = keyPtr + strlen(keyName);
-  int valSize = strcspn(startItem, ",}");
-  if (valSize > sizeof(keyValue) - 1) {
-    LOG_WRN("Telegram JSON value too long %d", valSize); 
-    valSize = sizeof(keyValue) - 1;
+static bool searchJsonResponse(const char* namaKunci) {
+  // cari json untuk mengekstrak nilai untuk kunci yang diberikan, harus diakhiri dengan titik dua
+  char* penunjukKunci = strstr(tgramTampungan, namaKunci);
+  if (penunjukKunci == NULL) return false;
+  char* butirAwal = penunjukKunci + strlen(namaKunci);
+  int nilaiSingkatUkuranData = strcspn(butirAwal, ",}");
+  if (nilaiSingkatUkuranData > sizeof(nilaiKunci) - 1) {
+    LOG_WRN("Telegram JSON value too long %d", nilaiSingkatUkuranData); 
+    nilaiSingkatUkuranData = sizeof(nilaiKunci) - 1;
   }
-  strncpy(keyValue, startItem, valSize);
-  keyValue[valSize] = 0;
+  strncpy(nilaiKunci, butirAwal, nilaiSingkatUkuranData);
+  nilaiKunci[nilaiSingkatUkuranData] = 0;
   return true;
 }
 
-static size_t getResponseHeader(NetworkClientSecure& sclient, const char* host, int waitSecs) {
-  // get response header from remote server if available
-  if (!waitSecs) waitSecs = responseTimeoutSecs;
-  bool endOfHeader = false;
-  size_t contentLen = 0;
-  int httpCode = 0;
-  uint32_t startTime = millis();
-  while (!endOfHeader && millis() - startTime < waitSecs * 1000) {
+static size_t getResponseHeader(NetworkClientSecure& sclient, const char* inang, int tungguDetik) {
+  // get response header dari server remote jika tersedia
+  if (!tungguDetik) tungguDetik = responsBatasWaktuDetik;
+  bool akhirOfKepala = false;
+  size_t isiPanjang = 0;
+  int httpKode = 0;
+  uint32_t waktuMulai = millis();
+  while (!akhirOfKepala && millis() - waktuMulai < tungguDetik * 1000) {
     if (sclient.available()) { 
       String tline = sclient.readStringUntil('\n');
       //printf("Res: %s\n", tline.c_str());
-      endOfHeader = tline.length() > 1 ? false : true; // blank line ends header
-      if (!httpCode) sscanf(tline.c_str(), HTTP_CODE, &httpCode);  
-      // get contentLength from header
-      if (!contentLen) sscanf(tline.c_str(), "Content-Length: %d\r", &contentLen); 
+      akhirOfKepala = tline.length() > 1 ? false : true; // tajuk ujung baris kosong
+      if (!httpKode) sscanf(tline.c_str(), HTTP_CODE, &httpKode);  
+      // get isiLength dari header
+      if (!isiPanjang) sscanf(tline.c_str(), "Content-Length: %d\r", &isiPanjang); 
     } else delay(100); 
   }
-  if (!endOfHeader) {
-    LOG_WRN("Timed out waiting for response from %s", host);
+  if (!akhirOfKepala) {
+    LOG_WRN("Timed out waiting for response from %s", inang);
     return 0;
   }
-  return contentLen;
+  return isiPanjang;
 }
 
 static bool getTgramResponse() {
-  // receive response from Telegram if available and check if ok
-  bool haveResponse = false;
+  // terima respon dari Telegram jika tersedia dan periksa apakah ok
+  bool punyaRespons = false;
   size_t readLen = 0;
-  size_t contentLen = getResponseHeader(tclient, TELEGRAM_HOST, LONG_POLL);
-  if (contentLen) {
-    if (contentLen >= MAX_HTTP_MSG - 1) {
-      LOG_WRN("contentLen %d exceeds buffer size", contentLen);
-      contentLen = MAX_HTTP_MSG - 1;
+  size_t isiPanjang = getResponseHeader(tclient, TELEGRAM_HOST, LONG_POLL);
+  if (isiPanjang) {
+    if (isiPanjang >= MAX_HTTP_MSG - 1) {
+      LOG_WRN("contentLen %d exceeds buffer size", isiPanjang);
+      isiPanjang = MAX_HTTP_MSG - 1;
     }
-    uint32_t startTime = millis();
-    while (contentLen - readLen > 0 && millis() - startTime < responseTimeoutSecs * 1000) {
-      // retrieve response content
-      size_t availLen = tclient.available();
-      if (availLen) {
-        size_t toRead = min(availLen, (size_t)(contentLen - readLen));
-        int bytesRead = tclient.read((uint8_t*)tgramBuff + readLen, toRead);
-        if (bytesRead <= 0) break;
-        readLen += (size_t)bytesRead;
+    uint32_t waktuMulai = millis();
+    while (isiPanjang - readLen > 0 && millis() - waktuMulai < responsBatasWaktuDetik * 1000) {
+      // ambil isi respon
+      size_t availPanjang = tclient.available();
+      if (availPanjang) {
+        size_t keBaca = min(availPanjang, (size_t)(isiPanjang - readLen));
+        int bitaBaca = tclient.read((uint8_t*)tgramTampungan + readLen, keBaca);
+        if (bitaBaca <= 0) break;
+        readLen += (size_t)bitaBaca;
       } else delay(10);
     }  
-    if (contentLen - readLen > 0) LOG_WRN("Timed out waiting for telegram response");
+    if (isiPanjang - readLen > 0) LOG_WRN("Timed out waiting for telegram response");
     else {
-      // format tgramBuff for searchJsonResponse() 
-      if (readLen != contentLen) LOG_WRN("Telegram data %d not equal to contentLength %d", readLen, contentLen);
-      tgramBuff[contentLen] = 0;
-      removeChar(tgramBuff, '"');
-      replaceChar(tgramBuff, '}', ',');
-      // check if response from Telegram has ok'd request
+      // Format penyangga Telegram untuk searchJsonResponse() 
+      if (readLen != isiPanjang) LOG_WRN("Telegram data %d not equal to contentLength %d", readLen, isiPanjang);
+      tgramTampungan[isiPanjang] = 0;
+      removeChar(tgramTampungan, '"');
+      replaceChar(tgramTampungan, '}', ',');
+      // periksa apakah respon dari Telegram memiliki ok'd permintaan
       if (searchJsonResponse("ok:")) {
-        if (strcmp(keyValue, "true")) {
-          // get error description
-          if (searchJsonResponse("description:")) LOG_WRN("Telegram error: %s", keyValue);
+        if (strcmp(nilaiKunci, "true")) {
+          // get deskripsi galat
+          if (searchJsonResponse("description:")) LOG_WRN("Telegram error: %s", nilaiKunci);
           else LOG_WRN("Telegram error, but description not retrieved");
         } else if (searchJsonResponse("result:")) {
-          // have response if result contains data, else just an ack
-          if (strcmp(keyValue, "[]")) haveResponse = true;
+          // memiliki respon jika hasil berisi data, lain hanya sebuah ack
+          if (strcmp(nilaiKunci, "[]")) punyaRespons = true;
         }
       } 
     }
     //printf("Cnt: %s\n", tgramBuff);
-    remoteServerClose(tclient); // end of transaction 
-  } // else nothing received, so leave connection open
-  return haveResponse;
+    remoteServerClose(tclient); // akhir transaksi 
+  } // lain tidak ada yang diterima, sehingga meninggalkan koneksi terbuka
+  return punyaRespons;
 }
 
-static bool sendTgramHeader(const char* tmethod, const char* contentType, const char* dataType, 
-  size_t fileSize, const char* fileName, const char* caption) {
+static bool sendTgramHeader(const char* tmethod, const char* isiJenis, const char* jenisData, 
+  size_t ukuranDataBerkas, const char* namaBerkas, const char* keterangan) {
   if (connectTelegram()) {
-    // create http post header
-    char* p = tgramBuff + FORM_OFFSET; // leave space for http request data
-    bool isFile = dataType != NULL ? true : false; 
-    if (isFile) {
+    // buat http post header
+    char* p = tgramTampungan + FORM_OFFSET; // tinggalkan ruang untuk data permintaan http
+    bool apakahBerkas = jenisData != NULL ? true : false; 
+    if (apakahBerkas) {
       p += sprintf(p, FORM_DATA "chat_id\"\r\n\r\n%s", tgramChatId);
-      if (caption != NULL) p += sprintf(p, "\r\n" FORM_DATA "caption\"\r\n\r\n%s", caption);
-      p += sprintf(p, "\r\n" FORM_DATA "%s", dataType);
-      p += sprintf(p, CONTENT_TYPE, fileName, contentType);
-    } // else JSON data already loaded by sendTgramMessage
-    size_t formLen = strlen(tgramBuff + FORM_OFFSET);
-    // create http request header
-    p = tgramBuff;
-    if (isFile) fileSize += formLen + strlen(END_BOUNDARY);
-    p += sprintf(p, POST_HDR, tgramToken, tmethod, fileSize);
-    p += sprintf(p, "%s\r\n\r\n", isFile ? MULTI_TYPE : JSON_TYPE);
-    size_t reqLen = p - tgramBuff;
-    // concatenate request and form data
-    if (formLen) {
-      memmove(tgramBuff + reqLen, tgramBuff + FORM_OFFSET, formLen);
-      tgramBuff[reqLen + formLen] = 0;
+      if (keterangan != NULL) p += sprintf(p, "\r\n" FORM_DATA "caption\"\r\n\r\n%s", keterangan);
+      p += sprintf(p, "\r\n" FORM_DATA "%s", jenisData);
+      p += sprintf(p, CONTENT_TYPE, namaBerkas, isiJenis);
+    } // lain data JSON telah dimuat oleh sendTgramMessage
+    size_t formPanjang = strlen(tgramTampungan + FORM_OFFSET);
+    // buat header permintaan http
+    p = tgramTampungan;
+    if (apakahBerkas) ukuranDataBerkas += formPanjang + strlen(END_BOUNDARY);
+    p += sprintf(p, POST_HDR, tgramToken, tmethod, ukuranDataBerkas);
+    p += sprintf(p, "%s\r\n\r\n", apakahBerkas ? MULTI_TYPE : JSON_TYPE);
+    size_t permintaanPanjang = p - tgramTampungan;
+    // permintaan konkaten dan bentuk data
+    if (formPanjang) {
+      memmove(tgramTampungan + permintaanPanjang, tgramTampungan + FORM_OFFSET, formPanjang);
+      tgramTampungan[permintaanPanjang + formPanjang] = 0;
     }
-    tclient.print(tgramBuff); // http header
+    tclient.print(tgramTampungan); // http header
     //printf("header:\n%s\n", tgramBuff);
     return true;
   }
   return false;
 }
 
-static bool sendTgramBuff(uint8_t* buffData, size_t buffSize) {
-  // generic for any post message sending buffer content, eg photo
+static bool sendTgramBuff(uint8_t* tampunganData, size_t tampunganUkuranData) {
+  // generik untuk setiap post isiPesan mengirim isi buffer, eg photo
   if (connectTelegram()) {
-    // send as chunks
-    for (size_t i = 0; i < buffSize; i += CHUNKSIZE) tclient.write(buffData + i, min((int)(buffSize - i), CHUNKSIZE));
+    // kirim sebagai potongan
+    for (size_t i = 0; i < tampunganUkuranData; i += CHUNKSIZE) tclient.write(tampunganData + i, min((int)(tampunganUkuranData - i), CHUNKSIZE));
     tclient.println(END_BOUNDARY);
     return true;
   } 
@@ -179,105 +179,105 @@ static bool sendTgramBuff(uint8_t* buffData, size_t buffSize) {
 }
     
 bool prepTelegram() {
-  // setup and check access to Telegram if required
-  if (tgramUse) {
+  // setup dan periksa akses ke Telegram bila diperlukan
+  if (tgramGunakan) {
     if (tgramToken[0]) {
-      if (tgramBuff == NULL) tgramBuff = psramFound() ? (char*)ps_malloc(MAX_HTTP_MSG) : (char*)malloc(MAX_HTTP_MSG); 
-      // check connection with getme request
-      bool res = false;
+      if (tgramTampungan == NULL) tgramTampungan = psramFound() ? (char*)ps_malloc(MAX_HTTP_MSG) : (char*)malloc(MAX_HTTP_MSG); 
+      // periksa koneksi dengan permintaan getme
+      bool hasilOperasi = false;
       if (sendTgramHeader("getMe", NULL, NULL, 0, NULL, NULL)) {
-        uint32_t startTime = millis();
-        while (!res && (millis() - startTime < responseTimeoutSecs * 1000)) {
-          if (getTgramResponse()) res = true;
+        uint32_t waktuMulai = millis();
+        while (!hasilOperasi && (millis() - waktuMulai < responsBatasWaktuDetik * 1000)) {
+          if (getTgramResponse()) hasilOperasi = true;
           delay(200);
         }
-        if (res) {
-          // response loaded into tgramBuff
+        if (hasilOperasi) {
+          // respon dimuat ke tgramTampungan
           if (searchJsonResponse("username:")) {      
-            LOG_INF("Connected to Telegram Bot Handle: %s", keyValue);
-            xTaskCreateWithCaps(appSpecificTelegramTask, "telegramTask", TGRAM_STACK_SIZE, NULL, TGRAM_PRI, &telegramHandle, STACK_MEM); 
+            LOG_INF("Connected to Telegram Bot Handle: %s", nilaiKunci);
+            xTaskCreateWithCaps(appSpecificTelegramTask, "telegramTask", TGRAM_STACK_SIZE, NULL, TGRAM_PRI, &telegramPegangan, STACK_MEM); 
             debugMemory("setupTelegramTask");
             return true;
-          } else LOG_WRN("getMe response not parsed %s", tgramBuff);
+          } else LOG_WRN("getMe response not parsed %s", tgramTampungan);
         } else LOG_WRN("Failed to communicate with Telegram server");
-      } // no network conn
+      } // tidak ada jaringan conn
     } else LOG_WRN("No Telegram Bot token supplied");
   } else LOG_INF("Telegram not being used");
   return false;
 } 
 
 bool getTgramUpdate(char* responseText) {
-  // get and process message from Telegram 
+  // dapatkan dan proses pesan dari Telegram 
   if (tclient.connected()) {
-    // check for incoming message
+    // periksa pesan masuk
     if (getTgramResponse()) {
-      // process response and extract command if present
+      // proses respon dan ekstrak perintah bila ada
       if (searchJsonResponse("update_id:")) {
-        int32_t update_id = atoi(keyValue);
-        if (lastUpdate < update_id) {
-          // new message, ok to process
-          lastUpdate = update_id;
+        int32_t perbarui_Id = atoi(nilaiKunci);
+        if (perbaruiTerakhir < perbarui_Id) {
+          // pesan baru, ok untuk memproses
+          perbaruiTerakhir = perbarui_Id;
           if (searchJsonResponse("chat:{id:")) {
-            if (!strcmp(tgramChatId, keyValue)) {
+            if (!strcmp(tgramChatId, nilaiKunci)) {
               if (searchJsonResponse("text:")) {
-                strncpy(responseText, keyValue, FILE_NAME_LEN - 1);
-                return true; // user request for app to process
-              } // No text, ignore
-            } else LOG_WRN("Message from unknown chat id: %s", keyValue);
+                strncpy(responseText, nilaiKunci, FILE_NAME_LEN - 1);
+                return true; // permintaan pengguna untuk memproses aplikasi
+              } // Tidak ada teks, abaikan
+            } else LOG_WRN("Message from unknown chat id: %s", nilaiKunci);
           } else LOG_WRN("No chat id found");
-        } else LOG_WRN("Old update_id: %ld", update_id);
-      } // no update_id, ignore
+        } else LOG_WRN("Old update_id: %ld", perbarui_Id);
+      } // tidak ada perbarui_Id, abaikan
     } 
   } else {
-    // send getUpdates request as not connected
-    char* t = tgramBuff + FORM_OFFSET;
-    t += sprintf(t, GETUP_JSON, LONG_POLL, lastUpdate + 1);
-    sendTgramHeader("getUpdates", NULL, NULL, strlen(tgramBuff + FORM_OFFSET), NULL, NULL);
+    // kirim permintaan getUpdates karena tidak terhubung
+    char* t = tgramTampungan + FORM_OFFSET;
+    t += sprintf(t, GETUP_JSON, LONG_POLL, perbaruiTerakhir + 1);
+    sendTgramHeader("getUpdates", NULL, NULL, strlen(tgramTampungan + FORM_OFFSET), NULL, NULL);
   }
-  return false; // no response for app to process
+  return false; // tidak ada respon untuk aplikasi untuk proses
 }
 
-bool sendTgramMessage(const char* info, const char* item, const char* parseMode) {
-  // format message data as json, append to http header (buff overflow unlikely)
-  char* t = tgramBuff + FORM_OFFSET;
-  t += sprintf(t, POST_JSON, tgramChatId, tgramHdr, info, item);
-  if (strlen(parseMode)) t += sprintf(t - 1, PARSE_MODE, parseMode); // overwrite previous '}'
-  return sendTgramHeader("sendMessage", NULL, NULL, strlen(tgramBuff + FORM_OFFSET), NULL, NULL);
+bool sendTgramMessage(const char* info, const char* butir, const char* uraiMode) {
+  // format data pesan sebagai json, ditambah ke header http (buff overflow tidak mungkin)
+  char* t = tgramTampungan + FORM_OFFSET;
+  t += sprintf(t, POST_JSON, tgramChatId, tgramHdr, info, butir);
+  if (strlen(uraiMode)) t += sprintf(t - 1, PARSE_MODE, uraiMode); // overwrite previous '}'
+  return sendTgramHeader("sendMessage", NULL, NULL, strlen(tgramTampungan + FORM_OFFSET), NULL, NULL);
 }
 
-bool sendTgramPhoto(uint8_t* photoData, size_t photoSize, const char* caption) {
-  // send photo stored in buffer to Telegram
-  // max size of photo upload to Telegram is 10MB, bigger than ESP camera maximum
-  if (sendTgramHeader("sendPhoto", "image/jpeg", "photo", photoSize, "frame.jpg", caption)) {
-    sendTgramBuff(photoData, photoSize);
+bool sendTgramPhoto(uint8_t* fotoTunggalData, size_t fotoTunggalUkuranData, const char* keterangan) {
+  // kirim foto tersimpan dalam buffer ke Telegram
+  // ukuran maksimal foto upload ke Telegram adalah 10MB, lebih besar dari kamera ESP maksimum
+  if (sendTgramHeader("sendPhoto", "image/jpeg", "photo", fotoTunggalUkuranData, "frame.jpg", keterangan)) {
+    sendTgramBuff(fotoTunggalData, fotoTunggalUkuranData);
     return true;
   }
   return false;
 }
 
-bool sendTgramFile(const char* fileName, const char* contentType, const char* caption) {
-  // retrieve identified file from selected storage and send to Telegram
+bool sendTgramFile(const char* namaBerkas, const char* isiJenis, const char* keterangan) {
+  // mengambil berkas yang diidentifikasi dari penyimpanan yang dipilih dan mengirim ke Telegram
   if (connectTelegram()) {
-    File df = STORAGE.open(fileName);
-    char errMsg[100] = "";
+    File df = STORAGE.open(namaBerkas);
+    char galatPesan[100] = "";
     if (df) {
       if (df.size() < MAX_TGRAM_SIZE) {
-        sendTgramHeader("sendDocument", contentType, "document", df.size(), fileName, caption);
-        // upload file content in chunks
-        uint8_t percentLoaded = 0;
-        size_t chunksize = 0, totalSent = 0;
-        while ((chunksize = df.read((uint8_t*)tgramBuff, MAX_HTTP_MSG))) {
-          tclient.write((uint8_t*)tgramBuff, chunksize);
-          totalSent += chunksize;
-          if (calcProgress(totalSent, df.size(), 5, percentLoaded)) LOG_INF("Downloaded %u%%", percentLoaded); 
+        sendTgramHeader("sendDocument", isiJenis, "document", df.size(), namaBerkas, keterangan);
+        // upload isi berkas dalam potongan
+        uint8_t persenTermuat = 0;
+        size_t chunksize = 0, terkirimTotal = 0;
+        while ((chunksize = df.read((uint8_t*)tgramTampungan, MAX_HTTP_MSG))) {
+          tclient.write((uint8_t*)tgramTampungan, chunksize);
+          terkirimTotal += chunksize;
+          if (calcProgress(terkirimTotal, df.size(), 5, persenTermuat)) LOG_INF("Downloaded %u%%", persenTermuat); 
         }
         df.close();
         tclient.println(END_BOUNDARY);
-      } else snprintf(errMsg, sizeof(errMsg) - 1, "File size too large: %s", fmtSize(df.size()));        
-    } else snprintf(errMsg, sizeof(errMsg) - 1, "File does not exist or cannot be opened: %s", fileName);
-    if (errMsg[0]) {
-      LOG_WRN("%s", errMsg);
-      sendTgramMessage("ERROR: ", errMsg, "");
+      } else snprintf(galatPesan, sizeof(galatPesan) - 1, "File size too large: %s", fmtSize(df.size()));        
+    } else snprintf(galatPesan, sizeof(galatPesan) - 1, "File does not exist or cannot be opened: %s", namaBerkas);
+    if (galatPesan[0]) {
+      LOG_WRN("%s", galatPesan);
+      sendTgramMessage("ERROR: ", galatPesan, "");
     }
   } else return false;
   return true;

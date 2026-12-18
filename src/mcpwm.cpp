@@ -1,22 +1,22 @@
 
-// Support for MCPWM, eg for H-bridge motor controller
+// Dukungan untuk MCPWM, mis untuk H-bridge kontroler motor
 //
 // s60sc 2024
 //
 
 /*
-MCPWM peripheral has 2 units, each unit can support:
-- 3 pairs of PWM outputs (6 pins)
-- 3 fault input pins to detect faults like overcurrent, overvoltage, etc.
-- 3 sync input pins to synchronize output signals
-- 3 input pins to gather feedback from controlled motors, using e.g. hall sensors
+Periferal MCPWM memiliki 2 unit, setiap unit dapat mendukung:
+- 3 pasang keluaran PWM (6 pin)
+- 3 kesalahan pin masukan untuk mendeteksi kesalahan seperti overcurrent, overvoltage, dll.
+- 3 sinkronkan pin masukan ke sinklonkan sinyal keluaran
+- 3 pin masukan untuk mengumpulkan umpan balik dari motor yang dikendalikan, menggunakan sensor ruang mis.
 
-MX1508 DC Motor Driver with PWM Control
-- 4 PWM gpio inputs, 2 per motor (forward & reverse)
-- Two H-channel drive circuits for 2 DC motors 
-- 1.5A (peak 2A)
-- 2-10V DC input, 1.8-7V Dc output
-- Outputs are OUT1 - OUT4 corresponding to IN1 to IN4
+MX1508 DC Motor Driver dengan PWM Control
+- 4 Input PWM gpio, 2 per motor (forward & reverse)
+- Dua sirkuit drive H-channel untuk 2 DC motor 
+- 1,5A (Peak 2A)
+- 2-10V DC masukan, 1.8-7V Dc output
+- Keluaran output out1 - OUT4 yang mengacu ke IN1 ke IN4
 - IN1 / OUT1 A1
 - IN2 / OUT2 B1
 - IN3 / OUT3 A2
@@ -30,7 +30,7 @@ MX1508 DC Motor Driver with PWM Control
 #error "Need INCLUDE_PERIPH true"
 #endif
 
-// Includes code from github.com/espressif/idf-extra-components/blob/master/bdc_motor, modified to compile with c++:
+// Memuat kode dari github.com/espressif/idf-extra-components/blob/master/bdc_motor yang disesuaikan untuk C++
 // - github.com/espressif/idf-extra-components/blob/master/bdc_motor/include/bdc_motor.h
 // - github.com/espressif/idf-extra-components/blob/master/bdc_motor/interface/bdc_motor_interface.h
 // - github.com/espressif/idf-extra-components/blob/master/bdc_motor/src/bdc_motor.c
@@ -56,16 +56,16 @@ MX1508 DC Motor Driver with PWM Control
  */
 typedef struct {
     uint32_t pwma_gpio_num; /*!< BDC Motor PWM A gpio number */
-    uint32_t pwmb_gpio_num; /*!< BDC Motor PWM B gpio number */
-    uint32_t pwm_freq_hz;   /*!< PWM frequency, in Hz */
+    uint32_t pwmb_gpio_num; /*!< BDC Motor PWM B nomor gpio */
+    uint32_t pwm_freq_hz;   /*!< Frekuensi PWM, di Hz */
 } bdc_motor_config_t;
 
 /**
  * @brief BDC Motor MCPWM specific configuration
  */
 typedef struct {
-    int group_id;           /*!< MCPWM group number */
-    uint32_t resolution_hz; /*!< MCPWM timer resolution */
+    int group_id;           /*!< Nomor grup MCPWM */
+    uint32_t resolution_hz; /*!< Resolusi timer MCPWM */
 } bdc_motor_mcpwm_config_t;
 
 /**
@@ -167,22 +167,22 @@ static esp_err_t bdc_motor_mcpwm_del(bdc_motor_t *motor)
     return ESP_OK;
 }
 
-static esp_err_t bdc_motor_new_mcpwm_device(const bdc_motor_config_t *motor_config, const bdc_motor_mcpwm_config_t *mcpwm_config, bdc_motor_handle_t *ret_motor)
+static esp_err_t bdc_motor_new_mcpwm_device(const bdc_motor_config_t *motor_Konfigurasi, const bdc_motor_mcpwm_config_t *mcpwm_Konfigurasi, bdc_motor_handle_t *hasilBalik_Motor)
 {
     bdc_motor_mcpwm_obj *mcpwm_motor = NULL;
-    esp_err_t ret = ESP_OK;
+    esp_err_t hasilBalik = ESP_OK;
 
     // mcpwm timer
     mcpwm_timer_config_t timer_config = {
-        .group_id = mcpwm_config->group_id,
+        .group_id = mcpwm_Konfigurasi->group_id,
         .clk_src = MCPWM_TIMER_CLK_SRC_DEFAULT,
-        .resolution_hz = mcpwm_config->resolution_hz,
+        .resolution_hz = mcpwm_Konfigurasi->resolution_hz,
         .count_mode = MCPWM_TIMER_COUNT_MODE_UP,
-        .period_ticks = mcpwm_config->resolution_hz / motor_config->pwm_freq_hz,
+        .period_ticks = mcpwm_Konfigurasi->resolution_hz / motor_Konfigurasi->pwm_freq_hz,
     };
 
     mcpwm_operator_config_t operator_config = {
-        .group_id = mcpwm_config->group_id,
+        .group_id = mcpwm_Konfigurasi->group_id,
     };
 
     mcpwm_comparator_config_t comparator_config = {
@@ -191,31 +191,31 @@ static esp_err_t bdc_motor_new_mcpwm_device(const bdc_motor_config_t *motor_conf
       }
     };
 
-    mcpwm_generator_config_t generator_config = {
-        .gen_gpio_num = (int)motor_config->pwma_gpio_num,
+    mcpwm_generator_config_t generator_Konfigurasi = {
+        .gen_gpio_num = (int)motor_Konfigurasi->pwma_gpio_num,
     };
 
-    ESP_GOTO_ON_FALSE(motor_config && mcpwm_config && ret_motor, ESP_ERR_INVALID_ARG, err, TAG, "invalid argument");
+    ESP_GOTO_ON_FALSE(motor_Konfigurasi && mcpwm_Konfigurasi && hasilBalik_Motor, ESP_ERR_INVALID_ARG, galat, TAG, "invalid argument");
 
     mcpwm_motor = (bdc_motor_mcpwm_obj*)calloc(1, sizeof(bdc_motor_mcpwm_obj));
-    ESP_GOTO_ON_FALSE(mcpwm_motor, ESP_ERR_NO_MEM, err, TAG, "no mem for rmt motor");
+    ESP_GOTO_ON_FALSE(mcpwm_motor, ESP_ERR_NO_MEM, galat, TAG, "no mem for rmt motor");
 
-    ESP_GOTO_ON_ERROR(mcpwm_new_timer(&timer_config, &mcpwm_motor->timer), err, TAG, "create MCPWM timer failed");
+    ESP_GOTO_ON_ERROR(mcpwm_new_timer(&timer_config, &mcpwm_motor->timer), galat, TAG, "create MCPWM timer failed");
 
-    ESP_GOTO_ON_ERROR(mcpwm_new_operator(&operator_config, &mcpwm_motor->oper), err, TAG, "create MCPWM operator failed");
+    ESP_GOTO_ON_ERROR(mcpwm_new_operator(&operator_config, &mcpwm_motor->oper), galat, TAG, "create MCPWM operator failed");
 
-    ESP_GOTO_ON_ERROR(mcpwm_operator_connect_timer(mcpwm_motor->oper, mcpwm_motor->timer), err, TAG, "connect timer and operator failed");
+    ESP_GOTO_ON_ERROR(mcpwm_operator_connect_timer(mcpwm_motor->oper, mcpwm_motor->timer), galat, TAG, "connect timer and operator failed");
 
-    ESP_GOTO_ON_ERROR(mcpwm_new_comparator(mcpwm_motor->oper, &comparator_config, &mcpwm_motor->cmpa), err, TAG, "create comparator failed");
-    ESP_GOTO_ON_ERROR(mcpwm_new_comparator(mcpwm_motor->oper, &comparator_config, &mcpwm_motor->cmpb), err, TAG, "create comparator failed");
+    ESP_GOTO_ON_ERROR(mcpwm_new_comparator(mcpwm_motor->oper, &comparator_config, &mcpwm_motor->cmpa), galat, TAG, "create comparator failed");
+    ESP_GOTO_ON_ERROR(mcpwm_new_comparator(mcpwm_motor->oper, &comparator_config, &mcpwm_motor->cmpb), galat, TAG, "create comparator failed");
 
-    // set the initial compare value for both comparators
+    // Tetapkan nilai pembanding awal untuk kedua komparator
     mcpwm_comparator_set_compare_value(mcpwm_motor->cmpa, 0);
     mcpwm_comparator_set_compare_value(mcpwm_motor->cmpb, 0);
 
-    ESP_GOTO_ON_ERROR(mcpwm_new_generator(mcpwm_motor->oper, &generator_config, &mcpwm_motor->gena), err, TAG, "create generator failed");
-    generator_config.gen_gpio_num = motor_config->pwmb_gpio_num;
-    ESP_GOTO_ON_ERROR(mcpwm_new_generator(mcpwm_motor->oper, &generator_config, &mcpwm_motor->genb), err, TAG, "create generator failed");
+    ESP_GOTO_ON_ERROR(mcpwm_new_generator(mcpwm_motor->oper, &generator_Konfigurasi, &mcpwm_motor->gena), galat, TAG, "create generator failed");
+    generator_Konfigurasi.gen_gpio_num = motor_Konfigurasi->pwmb_gpio_num;
+    ESP_GOTO_ON_ERROR(mcpwm_new_generator(mcpwm_motor->oper, &generator_Konfigurasi, &mcpwm_motor->genb), galat, TAG, "create generator failed");
 
     mcpwm_generator_set_action_on_timer_event(mcpwm_motor->gena,
       MCPWM_GEN_TIMER_EVENT_ACTION(MCPWM_TIMER_DIRECTION_UP, MCPWM_TIMER_EVENT_EMPTY, MCPWM_GEN_ACTION_HIGH));
@@ -234,10 +234,10 @@ static esp_err_t bdc_motor_new_mcpwm_device(const bdc_motor_config_t *motor_conf
     mcpwm_motor->base.brake = bdc_motor_mcpwm_brake;
     mcpwm_motor->base.set_speed = bdc_motor_mcpwm_set_speed;
     mcpwm_motor->base.del = bdc_motor_mcpwm_del;
-    *ret_motor = &mcpwm_motor->base;
+    *hasilBalik_Motor = &mcpwm_motor->base;
     return ESP_OK;
 
-err:
+galat:
     if (mcpwm_motor) {
         if (mcpwm_motor->gena) {
             mcpwm_del_generator(mcpwm_motor->gena);
@@ -259,7 +259,7 @@ err:
         }
         free(mcpwm_motor);
     }
-    return ret;
+    return hasilBalik;
 }
 
 
@@ -313,81 +313,81 @@ static esp_err_t bdc_motor_del(bdc_motor_handle_t motor)
     return motor->del(motor);
 }
 
-/************************* custom code s60sc *************************/
+/************************* s60sc kode gubahan *************************/
 
 #define MCPWM_TIMER_HZ 100000 
-static bdc_motor_handle_t BDCmotor[6] = {NULL, NULL, NULL, NULL, NULL, NULL}; // max 6 motors
-bool useBDC = false;
-int motorRevPin;
-int motorFwdPin;
-int motorRevPinR;
-int motorFwdPinR;
-int pwmFreq = 50;
-bool trackSteer = false;
+static bdc_motor_handle_t BDCmotor[6] = {NULL, NULL, NULL, NULL, NULL, NULL}; // maksimal 6 motor
+bool gunakanBDC = false;
+int motorBalikPin;
+int motorMajuPin;
+int motorBalikPinR;
+int motorMajuPinR;
+int pwmFrekuensi = 50;
+bool lintasanKemudi = false;
 
-static bool prepBDCmotor(int groupId, int motorId, int pwmAgpio, int pwmBgpio) {
+static bool prepBDCmotor(int kelompokId, int motorId, int pwmAgpio, int pwmBgpio) {
   bdc_motor_config_t BDCmotorConfig = {
-      .pwma_gpio_num = (uint32_t)pwmAgpio, // forward pin 
-      .pwmb_gpio_num = (uint32_t)pwmBgpio, // reverse pin
-      .pwm_freq_hz = (uint32_t)pwmFreq,
+      .pwma_gpio_num = (uint32_t)pwmAgpio, // patok maju 
+      .pwmb_gpio_num = (uint32_t)pwmBgpio, // pin terbalik
+      .pwm_freq_hz = (uint32_t)pwmFrekuensi,
   };
   bdc_motor_mcpwm_config_t BDCmcpwmConfig = {
-      .group_id = groupId, // MCPWM peripheral number (0, 1)
+      .group_id = kelompokId, // Nomor perifer MCPWM (0, 1)
       .resolution_hz = MCPWM_TIMER_HZ,
   };
-  esp_err_t res = bdc_motor_new_mcpwm_device(&BDCmotorConfig, &BDCmcpwmConfig, &BDCmotor[motorId]);
-  if (res == ESP_OK) res = bdc_motor_enable(BDCmotor[motorId]);
-  if (res == ESP_OK) LOG_INF("Initialising MCPWM unit %d, motor %d, using pins %d, %d", groupId, motorId, pwmAgpio, pwmBgpio);
-  else LOG_ERR("%s", espErrMsg(res));
-  return res == ESP_OK ? true : false;
+  esp_err_t hasilOperasi = bdc_motor_new_mcpwm_device(&BDCmotorConfig, &BDCmcpwmConfig, &BDCmotor[motorId]);
+  if (hasilOperasi == ESP_OK) hasilOperasi = bdc_motor_enable(BDCmotor[motorId]);
+  if (hasilOperasi == ESP_OK) LOG_INF("Initialising MCPWM unit %d, motor %d, using pins %d, %d", kelompokId, motorId, pwmAgpio, pwmBgpio);
+  else LOG_ERR("%s", espErrMsg(hasilOperasi));
+  return hasilOperasi == ESP_OK ? true : false;
 }
 
-static void motorDirection(uint32_t dutyTicks, int motorId, bool goFwd) {
-  if (dutyTicks > 0) {
-    // set direction
-    goFwd ? bdc_motor_forward(BDCmotor[motorId]) : bdc_motor_reverse(BDCmotor[motorId]);
+static void motorDirection(uint32_t kerjaKetukan, int motorId, bool goMaju) {
+  if (kerjaKetukan > 0) {
+    // Atur arah
+    goMaju ? bdc_motor_forward(BDCmotor[motorId]) : bdc_motor_reverse(BDCmotor[motorId]);
   }
-  // set speed
-  bdc_motor_set_speed(BDCmotor[motorId], dutyTicks);
+  // Atur kecepatan
+  bdc_motor_set_speed(BDCmotor[motorId], kerjaKetukan);
 }
 
-void motorSpeed(int speedVal, bool leftMotor) {
-  // speedVal is signed duty cycle, convert to unsigned uint32_t duty ticks
-  if (abs(speedVal) < minDutyCycle) speedVal = 0;
-  uint32_t dutyTicks = abs(speedVal) * MCPWM_TIMER_HZ / pwmFreq / 100;
-  if (leftMotor) {
-    // left motor steering or all motor direction
-    if (motorRevPin > 0 && speedVal < 0) motorDirection(dutyTicks, 0, false); 
-    else if (motorFwdPin > 0) motorDirection(dutyTicks, 0, true);
+void motorSpeed(int kecepatanNilaiSingkat, bool kiriMotor) {
+  // kecepatanNilaiSingkat adalah siklus tugas yang ditandatangani, konversi ke unsigned uint32_t tugas ticks
+  if (abs(kecepatanNilaiSingkat) < minimumKerjaSiklus) kecepatanNilaiSingkat = 0;
+  uint32_t kerjaKetukan = abs(kecepatanNilaiSingkat) * MCPWM_TIMER_HZ / pwmFrekuensi / 100;
+  if (kiriMotor) {
+    // kiri kemudi motor atau semua arah motorik
+    if (motorBalikPin > 0 && kecepatanNilaiSingkat < 0) motorDirection(kerjaKetukan, 0, false); 
+    else if (motorMajuPin > 0) motorDirection(kerjaKetukan, 0, true);
   } else {
-    // right motor steering
-    if (motorRevPinR > 0 && speedVal < 0) motorDirection(dutyTicks, 1, false); 
-    else if (motorFwdPinR > 0) motorDirection(dutyTicks, 1, true);
+    // kemudi motor kanan
+    if (motorBalikPinR > 0 && kecepatanNilaiSingkat < 0) motorDirection(kerjaKetukan, 1, false); 
+    else if (motorMajuPinR > 0) motorDirection(kerjaKetukan, 1, true);
   }
 }
 
-static inline int clampValue(int value, int maxValue) {
-  // clamp value to the allowable range
-  return value > maxValue ? maxValue : (value < -maxValue ? -maxValue : value);
+static inline int clampValue(int value, int nilaiMaksimum) {
+  // nilai klem ke jangkauan yang diijinkan
+  return value > nilaiMaksimum ? nilaiMaksimum : (value < -nilaiMaksimum ? -nilaiMaksimum : value);
 }
 
-void trackSteeering(int controlVal, bool steering) {
-  // set left and right motor speed values depending on requested speed and request steering angle
+void trackSteeering(int kendaliNilaiSingkat, bool pengarah) {
+  // Sesuaikan kecepatan motor kiri dan kanan dengan laju dan sudut kemudi
   // steering = true ? controlVal = steer angle : controlVal = speed change
-  static int driveSpeed = 0; // -ve for reverse
-  static int steerAngle = 0; // -ve for left turn
-  steering ? steerAngle = controlVal - servoCenter : driveSpeed = controlVal;
-  int turnSpeed = (clampValue(steerAngle, maxSteerAngle) * maxTurnSpeed / 2) / maxSteerAngle; 
-  if (driveSpeed < 0) turnSpeed = 0 - turnSpeed;
-  motorSpeed(clampValue(driveSpeed + turnSpeed, maxDutyCycle)); // left
-  motorSpeed(clampValue(driveSpeed - turnSpeed, maxDutyCycle), false); //right
+  static int penggerakKecepatan = 0; // -ve untuk terbalik
+  static int kemudiSudut = 0; // -ve untuk belok kiri
+  pengarah ? kemudiSudut = kendaliNilaiSingkat - tengahServo : penggerakKecepatan = kendaliNilaiSingkat;
+  int belokKecepatan = (clampValue(kemudiSudut, maksimumKemudiSudut) * maksimumBelokKecepatan / 2) / maksimumKemudiSudut; 
+  if (penggerakKecepatan < 0) belokKecepatan = 0 - belokKecepatan;
+  motorSpeed(clampValue(penggerakKecepatan + belokKecepatan, maksimumKerjaSiklus)); // left
+  motorSpeed(clampValue(penggerakKecepatan - belokKecepatan, maksimumKerjaSiklus), false); //right
 }
 
 void prepMotors() {
-  if (useBDC) {
-    if (motorFwdPin > 0) {
-      prepBDCmotor(0, 0, motorFwdPin, motorRevPin);
-      if (trackSteer) prepBDCmotor(0, 1, motorFwdPinR, motorRevPinR);
+  if (gunakanBDC) {
+    if (motorMajuPin > 0) {
+      prepBDCmotor(0, 0, motorMajuPin, motorBalikPin);
+      if (lintasanKemudi) prepBDCmotor(0, 1, motorMajuPinR, motorBalikPinR);
     } else LOG_WRN("BDC motor pins not defined");
   }
 }
